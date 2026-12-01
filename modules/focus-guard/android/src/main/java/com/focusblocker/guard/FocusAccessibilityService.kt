@@ -173,6 +173,16 @@ class FocusAccessibilityService : AccessibilityService() {
       "androidx.appcompat.widget.AppCompatEditText"
     )
 
+    /** Apps allowed to use the full accessible screen/page text path. */
+    private val FULL_SCREEN_SCAN_PACKAGES = setOf(
+      "com.google.android.googlequicksearchbox",
+      "com.android.chrome"
+    )
+
+    private const val DETAIL_SCREEN_TEXT = "screen text"
+    private const val DETAIL_PAGE_TEXT = "page text"
+    private const val BLOCKED_CONTENT_LABEL = "blocked content"
+
     private val BROWSER_PACKAGES = setOf(
       "com.android.chrome",
       "com.chrome.beta",
@@ -677,9 +687,9 @@ class FocusAccessibilityService : AccessibilityService() {
   }
 
   /**
-   * Walks the live tree once and collects only the two things the guard cares
-   * about: text inside input fields, and the URL shown in an address bar.
-   * Page body text is deliberately ignored.
+   * Walks the live tree once. Input fields and address bars are collected for
+   * every app; Google and Chrome additionally expose their visible screen text
+   * to the same local rules. No text is stored or logged.
    */
   private fun inspectTree(root: AccessibilityNodeInfo, packageName: String): Hit? {
     // An excluded app is invisible to the guard, whatever the tree says.
@@ -688,6 +698,10 @@ class FocusAccessibilityService : AccessibilityService() {
     val inputTexts = ArrayList<CharSequence>()
     var hasUrlBar = false
     val isBrowser = packageName in BROWSER_PACKAGES
+    val scanFullScreen = packageName in FULL_SCREEN_SCAN_PACKAGES
+    val screenDetail =
+      if (packageName == "com.google.android.googlequicksearchbox") DETAIL_SCREEN_TEXT else DETAIL_PAGE_TEXT
+    val fullScreenTexts = ArrayList<CharSequence>()
 
     val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
     queue.addLast(root to 0)
@@ -722,6 +736,15 @@ class FocusAccessibilityService : AccessibilityService() {
         }
       }
 
+      if (scanFullScreen) {
+        node.text?.toString()?.let { text ->
+          if (text.isNotBlank()) fullScreenTexts.add(text)
+        }
+        node.contentDescription?.toString()?.let { text ->
+          if (text.isNotBlank()) fullScreenTexts.add(text)
+        }
+      }
+
       if (depth >= MAX_DEPTH) continue
       for (index in 0 until node.childCount) {
         val child = try {
@@ -734,16 +757,26 @@ class FocusAccessibilityService : AccessibilityService() {
     }
 
     // Domains win over keywords: a blocked site is blocked whatever its text is.
-    if (domains.isNotEmpty() && (hasUrlBar || isBrowser)) {
-      val host = blockedHostIn(urlTexts)
+    if (domains.isNotEmpty() && (hasUrlBar || isBrowser || scanFullScreen)) {
+      val host = blockedHostIn(urlTexts + fullScreenTexts.map { it.toString() })
       if (host != null) return Hit(REASON_DOMAIN, host, host)
     }
 
-    if (keywordPatterns.isNotEmpty()) {
-      for (text in inputTexts) {
-        if (matchesKeyword(text)) {
-          val reason = if (matchesAdultKeyword(text)) REASON_ADULT else REASON_KEYWORD
-          return Hit(reason, "input field", text.toString())
+    if (keywordPatterns.isNotEmpty() || (scanFullScreen && adultPatterns.isNotEmpty())) {
+      if (keywordPatterns.isNotEmpty()) {
+        for (text in inputTexts) {
+          if (matchesKeyword(text)) {
+            val reason = if (matchesAdultKeyword(text)) REASON_ADULT else REASON_KEYWORD
+            return Hit(reason, "input field", text.toString())
+          }
+        }
+      }
+      if (scanFullScreen) {
+        for (text in fullScreenTexts) {
+          if (matchesKeyword(text)) {
+            val reason = if (matchesAdultKeyword(text)) REASON_ADULT else REASON_KEYWORD
+            return Hit(reason, screenDetail, BLOCKED_CONTENT_LABEL)
+          }
         }
       }
     }
