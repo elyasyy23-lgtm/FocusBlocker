@@ -108,6 +108,27 @@ class FocusAccessibilityService : AccessibilityService() {
       "حذف برنامه"
     )
 
+    /**
+     * Our service label, exactly as shipped in
+     * res/values/strings.xml and res/values-fa/strings.xml. The label appears
+     * on the Accessibility services LIST too, so it is never the only signal —
+     * see [isOurServiceDetailPage].
+     */
+    private val OUR_SERVICE_LABELS = arrayOf(
+      "Tavakkol guard (keywords + domains)",
+      "محافظ توکل (کلمه‌ها و سایت‌ها)"
+    )
+
+    /**
+     * The services LIST header ("Downloaded apps" / «برنامه‌های
+     * بارگیری‌شده»). That page shows our label as a row but never a detail
+     * row, and the user must be able to open/close the list freely.
+     */
+    private val LIST_PAGE_TOKENS = arrayOf(
+      "downloaded apps",
+      "برنامه‌های بارگیری‌شده"
+    )
+
     private const val RECHECK_DELAY_MS = 800L
     private const val MAX_RECHECKS = 3
 
@@ -932,10 +953,15 @@ class FocusAccessibilityService : AccessibilityService() {
   }
 
   /**
-   * v1.4.26: while Protection is ON, block the Android Accessibility Service
-   * settings page for "Tavakkol guard" so the service cannot be toggled off.
-   * Detects com.android.settings plus either the "Tavakkol guard" text on
-   * screen or an accessibility service settings class name.
+   * While Protection is ON, close ONLY our own Accessibility Service
+   * detail page (the screen that carries the disable switch), so the service
+   * cannot be toggled off.
+   *
+   * Deliberately narrow — the Accessibility services LIST, other services'
+   * detail pages and every other Accessibility screen stay open. The page is
+   * identified by our service label PLUS a row that only a detail page shows
+   * (the "Use <label>" switch, the "<label> shortcut" row or "App info"), and
+   * the list header is an explicit veto. See [isOurServiceDetailPage].
    */
   private fun guardAccessibilityServiceSettings(event: AccessibilityEvent): Boolean {
     if (!FocusGuardStore.isEnabled(this)) return false
@@ -952,34 +978,53 @@ class FocusAccessibilityService : AccessibilityService() {
     } catch (error: Throwable) {
       null
     } ?: ""
-    val activity = (className.ifEmpty { lastSettingsActivity?.lowercase() ?: "" })
+    val activity = className.ifEmpty { lastSettingsActivity?.lowercase() ?: "" }
+    if (!activity.contains("accessibility")) return false
 
-    val isAccessibilityServiceClass =
-      activity.contains("accessibility") && (activity.contains("service") || activity.contains("detail") || activity.contains("toggle"))
+    val root = try {
+      rootInActiveWindow
+    } catch (error: Throwable) {
+      null
+    } ?: return false
 
-    var hasTavakkolGuardText = false
-    if (!isAccessibilityServiceClass) {
-      val root = try {
-        rootInActiveWindow
-      } catch (error: Throwable) {
-        null
-      }
-      if (root != null) {
-        try {
-          val screen = collectScreenText(root).lowercase()
-          hasTavakkolGuardText = screen.contains("tavakkol guard") || screen.contains("use tavakkol guard")
-        } finally {
-          recycleQuietly(root)
-        }
-      }
+    val isOurPage = try {
+      isOurServiceDetailPage(collectScreenText(root))
+    } catch (error: Throwable) {
+      false
+    } finally {
+      recycleQuietly(root)
     }
+    if (!isOurPage) return false
 
-    if (!isAccessibilityServiceClass && !hasTavakkolGuardText) return false
-
-    FocusGuardStore.logEvent(this, "accessibility_guard", pkg, "blocked accessibility settings: $activity")
+    FocusGuardStore.logEvent(this, "accessibility_guard", pkg, "blocked our service page: $activity")
     Toast.makeText(this, guardLockedMessage(), Toast.LENGTH_SHORT).show()
     performGlobalAction(GLOBAL_ACTION_BACK)
     return true
+  }
+
+  /**
+   * True only for OUR service's detail page. Requires our label
+   * (English or Persian as shipped) AND one detail-only row, and vetoes the
+   * services list. Pure text in, boolean out — the regression test feeds this
+   * with real AOSP strings so a future edit cannot silently widen the guard.
+   */
+  internal fun isOurServiceDetailPage(screenText: String): Boolean {
+    val text = normalizeForMatch(screenText, true)
+    if (text.isEmpty()) return false
+
+    val label = OUR_SERVICE_LABELS
+      .map { normalizeForMatch(it, true) }
+      .firstOrNull { text.contains(it) }
+      ?: return false
+
+    if (LIST_PAGE_TOKENS.any { text.contains(normalizeForMatch(it, true)) }) return false
+
+    return text.contains("use $label") ||
+      text.contains("استفاده از $label") ||
+      text.contains("$label shortcut") ||
+      text.contains("میان بر $label") ||
+      text.contains("app info") ||
+      text.contains("اطلاعات برنامه")
   }
 
   /**

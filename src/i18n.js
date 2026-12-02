@@ -26,7 +26,6 @@ const FA = {
   '{{seconds}}s ago': '{{seconds}} ثانیه پیش',
   '{{minutes}}min ago': '{{minutes}} دقیقه پیش',
   never: 'هرگز',
-  'Battery optimization': 'بهینه‌سازی باتری',
   'checking…': 'در حال بررسی…',
   'Could not save the excluded apps.': 'ذخیرهٔ برنامه‌های مستثنی ممکن نشد.',
 
@@ -117,7 +116,6 @@ const FA = {
   'Close debug log': 'بستن گزارش خطا',
   'No events recorded yet. The log fills as soon as the guard runs — tap Refresh after using the phone, or Clear to start over.':
     'هنوز رویدادی ثبت نشده است. گزارش به‌محض روشن شدن محافظ پر می‌شود؛ بعد از استفاده از گوشی «به‌روزرسانی» را بزنید یا با «پاک کردن» از نو شروع کنید.',
-  'Exclude from battery optimization': 'معاف کردن از بهینه‌سازی باتری',
   'Works fully offline. Any text that changes on screen is checked — search bars, address bars and chat messages. While the guard is running it keeps a small persistent notification: if that notification disappears, the guard was stopped. The watchdog, the 15-minute alarm, the 15-minute job and the boot receiver restart it on their own — and if the guard stays down for more than three minutes you get an alert instead of silently losing protection.':
     'کاملاً آفلاین کار می‌کند. هر متنی که روی صفحه تغییر کند بررسی می‌شود: کادر جستجو، نوار آدرس و پیام‌های چت. تا وقتی محافظ روشن است یک اعلان کوچک و همیشگی دارد؛ اگر آن اعلان از بین رفت یعنی محافظ متوقف شده است. نگهبان، زنگ ۱۵ دقیقه‌ای، کار ۱۵ دقیقه‌ای و گیرندهٔ روشن شدن گوشی خودشان دوباره راه‌اندازی می‌کنند و اگر محافظ بیش از سه دقیقه خاموش بماند هشدار می‌گیرید، نه سکوت.',
 
@@ -142,10 +140,6 @@ const FA = {
   'watchdog {{state}} ({{age}})': 'نگهبان {{state}} ({{age}})',
   up: 'بالا',
   DOWN: 'پایین',
-  'battery unrestricted': 'باتری بدون محدودیت',
-  'battery RESTRICTED — Android may kill the guard': 'باتری محدود — اندروید ممکن است محافظ را بکشد',
-  'battery optimization on (kill risk)': 'بهینه‌سازی باتری روشن (خطر کشته شدن)',
-  'battery optimization off (safe)': 'بهینه‌سازی باتری خاموش (امن)',
   'Accessibility: {{state}}': 'دسترسی‌پذیری: {{state}}',
   enabled: 'روشن',
   DISABLED: 'خاموش',
@@ -176,9 +170,6 @@ const FA = {
   'Could not reset the counter.': 'صفر کردن شمارنده ممکن نشد.',
   'Could not read the debug log.': 'خواندن گزارش ممکن نشد.',
   'Could not clear the log.': 'پاک کردن گزارش ممکن نشد.',
-  'Confirm the system dialog so Android stops killing the guard.':
-    'پنجرهٔ سیستم را تأیید کنید تا اندروید محافظ را نکشد.',
-  'Could not open the battery dialog.': 'باز کردن پنجرهٔ باتری ممکن نشد.',
   'Keep-alive armed: watchdog started, 15-minute alarm and persisted job scheduled.':
     'زنده‌نگه‌داشتن فعال شد: نگهبان روشن شد و زنگ و کار زمان‌بندی‌شدهٔ ۱۵ دقیقه‌ای تنظیم شد.',
   'Could not start the keep-alive.': 'روشن کردن زنده‌نگه‌داشتن ممکن نشد.',

@@ -86,16 +86,6 @@ export default function DebugLogSection({ t, lang, isAvailable, onMessage, numbe
     }
   };
 
-  const fixBattery = async () => {
-    try {
-      await FocusGuard.requestIgnoreBatteryOptimizations();
-      onMessage(t('Confirm the system dialog so Android stops killing the guard.'));
-      setTimeout(loadLogs, 1500);
-    } catch (error) {
-      onMessage(error.message || t('Could not open the battery dialog.'));
-    }
-  };
-
   return (
     <Section
       title={t('{{n}}. {{title}}', { n: number, title: t('Debug Log') })}
@@ -121,11 +111,7 @@ export default function DebugLogSection({ t, lang, isAvailable, onMessage, numbe
           } · ${t('watchdog {{state}} ({{age}})', {
             state: health.watchdogRunning ? t('up') : t('DOWN'),
             age: formatHeartbeat(health.heartbeatAgeMs, t),
-          })} · ${
-            health.batteryOptimizationIgnored
-              ? t('battery unrestricted')
-              : t('battery RESTRICTED — Android may kill the guard')
-          } · ${t('checked via {{source}}', {
+          })} · ${t('checked via {{source}}', {
             source: health.systemCheck ? t('the system list') : t('app flags'),
           })}`}
         </Text>
@@ -165,19 +151,8 @@ export default function DebugLogSection({ t, lang, isAvailable, onMessage, numbe
                   state: health.foregroundActive ? t('running') : t('DOWN'),
                 })} · ${t('Watchdog: {{state}}', {
                   state: health.watchdogRunning ? t('up') : t('DOWN'),
-                })} (${formatHeartbeat(health.heartbeatAgeMs, t)}) · ${t('Battery optimization')}: ${
-                  health.batteryOptimizationIgnored
-                    ? t('battery optimization off (safe)')
-                    : t('battery optimization on (kill risk)')
-                }`}
+                })} (${formatHeartbeat(health.heartbeatAgeMs, t)})`}
               </Text>
-              {!health.batteryOptimizationIgnored ? (
-                <ActionButton
-                  label={t('Exclude from battery optimization')}
-                  variant="secondary"
-                  onPress={fixBattery}
-                />
-              ) : null}
             </View>
           ) : null}
 
