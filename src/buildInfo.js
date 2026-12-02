@@ -4,7 +4,7 @@
  * these values too.
  */
 export const APP_NAME = 'Tavakkol';
-export const VERSION = '1.4.27';
-export const VERSION_CODE = 36;
+export const VERSION = '1.4.28';
+export const VERSION_CODE = 37;
 
 export const VERSION_LABEL = `${VERSION} (${VERSION_CODE})`;

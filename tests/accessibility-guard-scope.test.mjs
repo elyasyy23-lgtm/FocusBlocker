@@ -74,8 +74,20 @@ test('the accessibility guard stays Protection-gated and settings-scoped', () =>
     'guard must only run for the Settings package',
   )
   assert.ok(
-    guardBody.includes('if (!activity.contains("accessibility")) return false'),
+    guardBody.includes('val onAccessibilityHost = activity.contains("accessibility") ||'),
+    'guard must accept the accessibility screen host',
+  )
+  assert.ok(
+    guardBody.includes('activity.endsWith(".subsettings")'),
+    'guard must accept the Settings SubSettings host MIUI uses for the detail page',
+  )
+  assert.ok(
+    guardBody.includes('if (!onAccessibilityHost) return false'),
     'guard must only run on Accessibility screens',
+  )
+  assert.ok(
+    !guardBody.includes('activity.contains("service")'),
+    'the host check must stay a name match, not a broad heuristic',
   )
   assert.ok(
     guardBody.includes('if (!isOurPage) return false'),

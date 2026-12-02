@@ -979,7 +979,12 @@ class FocusAccessibilityService : AccessibilityService() {
       null
     } ?: ""
     val activity = className.ifEmpty { lastSettingsActivity?.lowercase() ?: "" }
-    if (!activity.contains("accessibility")) return false
+    // MIUI hosts our service detail page in com.android.settings/.SubSettings,
+    // whose class name carries no "accessibility" token — accept that host and
+    // let the content predicate below prove it is our own page.
+    val onAccessibilityHost = activity.contains("accessibility") ||
+      activity.endsWith(".subsettings")
+    if (!onAccessibilityHost) return false
 
     val root = try {
       rootInActiveWindow
