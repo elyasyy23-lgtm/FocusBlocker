@@ -831,3 +831,45 @@ Decision: owner approved implementation on 2026-11-21, then explicitly approved 
 - No intermediate/repeated test APKs: the final WIP APK must be a single production-ready build after the owner-run git commands.
 
 NOW: final approval recorded; source edits, version bump to `v1.4.23`/code 33, and local verification are complete. Remaining work: reconcile stale approval wording in docs, then hand the owner exact git commit/push/tag and site-manifest commands. No intermediate/repeated test APKs; one final production CI build follows owner-run commands.
+
+---
+
+# APP TASK — post-release hub handoff + health off-main-thread (2026-11-22, SHIPPED TO GIT)
+
+GOAL: after the approved hub publication, ship the approved app-side fixes in the same `v1.4.23` release, verify the rebuilt APK, and update the hub mirror only if the APK bytes changed.
+
+## Steps
+- [x] Owner-approved scope (`1 YES / 2 A`): hub commit+push+live verify and app rebuild/re-tag with service-health off main thread.
+- [x] Hub commit/push: `0540378 Add Tavakkol v1.4.23 to central hub` pushed to `elyasyy-apps` main with only `index.html`, `sitemap.xml`, `version.json`, `tavakkol.html`, `Tavakkol-release.apk`.
+- [x] Hub live verified: `/` 21113 B, `tavakkol.html` 36074 B, `version.json` 195 B, `sitemap.xml` 1266 B, APK 37093105 B, head/tail hashes match local.
+- [x] Hub gate suite: `HUB_OK cards=4 i18n=45 repos=4`, `TAVAKKOL_PAGE_OK keys=115 used=112 scripts=5 apk_ctas=3`, `STAGING_OK i18n_keys=461 scripts=27`, `REDIRECTS_OK 62/62`, `bash -n ~/watch-tavakkol.sh` OK.
+- [x] App source patched: `App.js` update checker uses central `pageUrl` only, exact alert wording, `openUpdatePage`; `src/defaults.js` `APP_SHARE_URL` central; `src/i18n.js` Persian without ZWNJ in `بروزرسانی`; `FocusGuardModule.kt` `getServiceHealth()` wrapped in `withContext(Dispatchers.Default)`.
+- [x] Local gates: check-i18n 247/308; parser regression 551 unique domains; `CI=1 npm run verify` 647 modules / 1.2 MB bundle; `git diff --check` clean; lint/typecheck unavailable and documented.
+- [x] App commit/push/tag: `8df48d7 Tavakkol v1.4.23: central hub update flow and health off main thread` pushed to FocusBlocker main (`97abe51..8df48d7`); `v1.4.23` force-moved from `eba54ac` to `8df48d7` and force-pushed under approval.
+- [ ] Watch CI for the new `android-release.yml` runs on main + forced tag; primary target is the tag run publishing the release asset.
+- [ ] Download + verify rebuilt `Tavakkol-release.apk` (size + sha256).
+- [ ] Compare rebuilt APK hash with original hub APK `4db1a986d2810a97f11ad20b029394338401cd57965abdc85f34d5e306982b35`; update hub files only if changed, re-run gates, re-push, live verify.
+- [ ] Final handoff with commit/tag/CI IDs/APK hash/hub status.
+
+## Decisions
+- Keep tag `v1.4.23` and force-move it to the amended source, per owner approval; no new version number.
+- `updateInfo.url` stores central `pageUrl`; no `downloadUrl`, no `?v=` on page URLs.
+- No hub changes after app commit unless the rebuilt APK hash differs.
+- No lint/typecheck tooling added; Metro export + i18n + parser + CI Kotlin compile are the gates.
+
+NOW: app commit/tag are pushed; CI watch and APK verification are next.
+
+## v1.4.25 — bestiality coverage (2026-11-25)
+Goal: the built-in adult list must actually cover bestiality/zoophilia, not just generic porn.
+- [x] Evidence: 6 bestiality hosts were already present (`animalpornxxxsexvideos.club`, `animalxnxx.top`, `animalxvideos.net`, `animalyouporn.com`, `petsexvideos.com`, `zoo-xvideos.com`); keyword layer had NONE.
+- [x] Iranian check: `rg -o '"[a-z0-9.-]+\.ir"' AdultFilter.kt` → 0 `.ir` domains; only Iran-named host is `persiankitty.com`. No Persian bestiality keyword existed.
+- [x] Source: StevenBlack/hosts porn extension (MIT) pulled to `$TMPDIR/sb-porn.hosts` (157,973 entries) → filtered by explicit act tokens.
+- [x] `AdultFilter.DOMAINS`: +258 curated bestiality hosts in a `BESTIALITY_START/END` block (551 → 809, 0 duplicates, no `www.`, no deep aggregator subdomains).
+- [x] `AdultFilter.KEYWORDS`: +13 English phrases (`bestiality`, `beastiality`, `zoophilia`, `zoophil`, `zoosex`, `zooporn`, `animal sex`, `animal porn`, `sex with animals`, `zoo porn`, `zoo sex`, `dog sex`, `horse sex`, `barn porn`) and +3 Persian (`حیوان‌بازی`, `حیوان‌خواهی`, `زوفیلیا`) — «سکس» already covered every «سکس ...» phrase.
+- [x] False-positive guard: no bare `animal`/`dog`/`horse`/`zoo`/`حیوان`/`سگ`/`اسب` keyword; those words only match inside domains.
+- [x] `tests/adult-domains.test.mjs`: second test asserts ≥150 bestiality-family domains, 5 named hosts, the keyword set, and the bare-word ban (comment lines excluded from keyword parsing). 2/2 pass.
+- [x] Gates: check-i18n 247/308, `CI=1 npm run verify` 1.2 MB bundle, prebuild → versionCode 34 / versionName 1.4.25, manifests parse, `git diff --check` clean, `android/`+`dist/` wiped.
+- [x] Version identity 1.4.23/code 33 → **1.4.25/code 34** in `app.json`, `package.json`, `package-lock.json`, `src/buildInfo.js`, `version.json`.
+- [ ] Owner runs commit/push/tag → CI publishes `Tavakkol-release.apk`; then download + verify + central hub update.
+
+NOW: v1.4.25 code+version are ready and green locally; owner-run git commands are the handoff.

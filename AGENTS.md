@@ -1378,3 +1378,129 @@ i18n both ways, plus the sticky-bar show/hide logic driven by a stubbed `getBoun
   observation. No source, commit, tag, release, version bump, or CI action for this APK test.
 
 - 2026-11-21 (owner approval, final release): owner explicitly approved final build/publication of the adult-domain WIP, requested version bump to `v1.4.23`, and asked for exact git commands to commit, push, and tag. This supersedes the earlier "verification/docs only / NEW approval required" gate. Local version bump + verification are COMPLETE; commit/push/tag are to be run by the owner from the handed-over commands. No intermediate/repeated test APKs.
+
+- 2026-11-25 (audit fact, no code changed): **FocusBlocker has NO saved-domain cap anywhere.**
+  Verified by reading every layer of the manual "Blocked domains" path — `src/screens/HomeScreen.js`
+  (multiline TextInput + chips, no `maxLength`), `App.js` `parseDomainInput()` / `saveDomains()`
+  (no count check), `modules/focus-guard/index.js` `saveDomains()`, `FocusGuardModule.setDomains`,
+  `FocusGuardStore.setDomains()` (normalize + LinkedHashSet dedupe only). A repo-wide search for
+  `MAX_*`/`maxLength`/`limit` finds only `PinPad.PIN_MAX_LENGTH=8`, `DEBUG_LOG_LIMIT=100` and
+  `DEBUG_TEXT_LIMIT=160` — nothing domain-related. So a request to "raise the blocked-site limit"
+  means a limit must be INTRODUCED/defined first, not raised. Adult built-in list is separate and
+  already satisfies 500+: `AdultFilter.DOMAINS` = 551 unique, clean, no dupes/false positives,
+  merged only when `adultLock` is on (`FocusAccessibilityService.refreshConfig()`).
+  Green-state evidence after this audit: `node --test tests/adult-domains.test.mjs` pass 1/fail 0,
+  `node scripts/check-i18n.js` 247/308, `CI=1 npm run verify` 647 modules / 1.2 MB bundle.
+
+## v1.4.25 bestiality coverage (2026-11-25)
+
+- The 551-domain list DID contain bestiality hosts (6 explicit: `animalpornxxxsexvideos.club`,
+  `animalxnxx.top`, `animalxvideos.net`, `animalyouporn.com`, `petsexvideos.com`,
+  `zoo-xvideos.com`) but the KEYWORD layer had zero bestiality/zoophilia entries, and the list had
+  **no Iranian coverage at all** — `rg -o '"[a-z0-9.-]+\.ir"' AdultFilter.kt` = 0 `.ir` domains
+  (only Iran-named host: `persiankitty.com`). Do not claim Iranian bestiality domains exist here.
+- v1.4.25 = `DOMAINS` 551 → **809** (258 curated hosts inside a `BESTIALITY_START/END` block,
+  sourced from the StevenBlack porn extension, filtered by explicit act tokens, deep aggregator
+  subdomains dropped) + 13 English and 3 Persian keywords. Persian phrases containing «سکس» are
+  redundant because «سکس» is already a keyword — only `حیوان‌بازی`, `حیوان‌خواهی`, `زوفیلیا` add
+  coverage. Bare `animal`/`dog`/`horse`/`zoo`/`حیوان`/`سگ`/`اسب` must NEVER be keywords (they would
+  close vet/pet/wildlife pages) — the test enforces this.
+- Keyword matching reality (`FocusAccessibilityService`): patterns are whole-word (`\s+` joined,
+  both ZWNJ spellings) and are matched against **input fields only**, never page text. Domains win
+  first and are suffix-matched. So the Persian layer stops someone TYPING the term; the domain layer
+  is what blocks an actual site.
+- `tests/adult-domains.test.mjs` now has 2 tests (500+ clean domains; bestiality coverage + bare-word
+  ban). GOTCHA: parse functions must skip `//` comment lines — prose examples like "animal" were
+  being read as keywords and failed the guard.
+- Release identity for this change: **1.4.25 / versionCode 34** (`app.json`, `package.json`,
+  `package-lock.json` ×2, `src/buildInfo.js`, `version.json`). Prebuild confirms
+  `versionName "1.4.25"` / `versionCode 34`. Gates green: node --test 2/2, check-i18n 247/308,
+  `CI=1 npm run verify` 1.2 MB, `git diff --check` clean.
+
+## STAGE 1 release rule (owner order 2026-11-25) — build + verify + Download only
+- A release now ships in two stages. STAGE 1 = build the APK, verify it, place ONLY the final
+  verified APK in `/storage/emulated/0/Download/`, then STOP and wait for the owner's own
+  install/test confirmation. STAGE 2 (central hub page/manifest, docs archive, version.json
+  publish) happens only after that confirmation.
+- STAGE 1 build path = **push `main` only, download the CI ARTIFACT**. `.github/workflows/
+  android-release.yml` uploads `Tavakkol-release-apk` on every push and publishes a GitHub
+  Release ONLY on a `v*` tag — so a Stage-1 build must NOT push a tag (nothing gets published).
+- Watcher: **`bash ~/watch-tavakkol-artifact.sh <runId> [destName]`** (log `~/tavakkol-stage1.log`).
+  Polls the run, downloads `archive_download_url` with the token from `~/.git-credentials`, keeps
+  the zip in `$TMPDIR`, extracts, `rm -f` the Download target first, copies, re-verifies sha256,
+  prints PATH/SIZE/SHA256/VERSION and rings the completion alarm. Only ONE apk ever lands in
+  Download (stable name `Tavakkol-release.apk`, overwritten in place) — no duplicates, no zips.
+- Tag-push path (Stage 2 / release) still exists: `~/watch-tavakkol.sh <runId> <tag>` via
+  `~/gh-release-download.sh` (direct → ghproxy.net → gh-proxy.com, per-host size+sha256).
+- Commit hygiene for a Stage-1 build: commit ONLY `app.json`, `package.json`, `package-lock.json`,
+  `src/buildInfo.js`, `version.json`, `modules/.../AdultFilter.kt`, `tests/`. Leave `AGENTS.md` and
+  `TASK.md` uncommitted (local memory/registry, not project documentation).
+- IDENTITY FACT: tag `v1.4.24` was pushed on code labelled **1.4.23 / versionCode 33** — the
+  installed "1.4.24" APK reports 1.4.23 (33). Any later build must use versionCode > 33 to install
+  over it (v1.4.25 uses 34).
+- **v1.4.25 STAGE-1 BUILD DONE 2026-11-25 (nothing published).** Commit `6625ad7` → `main` only
+  (NO tag, so no GitHub Release: `releases/latest` still `v1.4.24`). CI run **45577862329** SUCCESS
+  (main push, artifact path). APK pulled with `~/watch-tavakkol-artifact.sh` (log
+  `~/tavakkol-stage1.log`) → `/storage/emulated/0/Download/Tavakkol-release.apk`
+  **37,109,386 B**, sha256 `fdfc2ebae27493c1a6452107600022cdf313a3ff63544b5a3765f819ad7062cd`.
+  Verified: package `com.focusblocker.app`, versionName **1.4.25** / versionCode **34**, labels
+  `Tavakkol` / `application-label-fa:'توکل'`, minSdk 24 / targetSdk 36. Content proof from
+  `classes*.dex`: 41 curated bestiality host strings, keywords `bestiality` ×19 / `zoosex` ×24 /
+  `beastiality` ×4 / `zoophilia` ×1, and the Persian keys `حیوان‌بازی` / `حیوان‌خواهی` / `زوفیلیا`
+  each present (verify Persian with a python BYTE count on the dex — `strings | rg` misses them).
+  GATE: owner installs + tests; Stage 2 (tag/release, hub page + `version.json`, docs archive) is
+  CLOSED until he explicitly confirms.
+
+- **v1.4.26 UI MODERNIZATION (2026-11-25, visual-only, verified, NOT built).** Owner scope: make the
+  UI more modern/beautiful; DO NOT touch settings, logic, toggles or native code. Approach = a design
+  token layer, not per-screen taste: `src/theme.js` REWRITTEN with a deeper palette
+  (`background #080C11`, `surface/surfaceAlt/surfaceElevated`, `borderSoft`, `hairline`,
+  `accentGlow`, `dangerGlow`, `warningGlow`, `onAccent`, `successText`) plus NEW `RADIUS`
+  {xl 26, lg 22, md 16, sm 12, pill 999}, `SPACE` {xs 6, sm 10, md 14, lg 18, xl 24} and
+  `SHADOW_CARD` / `SHADOW_SOFT` / `SHADOW_BUTTON`. Every screen then converted its literal
+  `borderRadius` / margins / paddings / gaps to those tokens, and every modal card moved to
+  `COLORS.surfaceElevated` + `RADIUS.lg` + `SPACE.lg` + `SHADOW_CARD` (the old duplicated
+  `#101820` / `#0C1218` hexes are gone from modals and the drawer panel).
+  Files: `theme.js`, `components/ui.js` (Section/StatusPill/ActionButton/Chip/GiftNote),
+  `screens/HomeScreen.js`, `screens/SettingsScreen.js`, `screens/LockScreen.js`,
+  `screens/HelpScreen.js`, `App.js` (delay + update modals), `components/Drawer.js`,
+  `components/PinPad.js`, `components/DonateSheet.js`, `components/DebugLogSection.js`.
+  ZERO logic change: no prop, state, handler, style NAME, string or native file touched — only style
+  VALUES (plus imports of the new tokens). Version 1.4.25/34 → **1.4.26 / versionCode 35**
+  (`app.json`, `package.json`, `package-lock.json` ×2, `src/buildInfo.js`, `version.json`).
+  GATES GREEN: `node scripts/check-i18n.js` → 247 UI strings / 308 translations; `node --test
+  tests/adult-domains.test.mjs` → 2/2 pass; `git diff --check` clean; `CI=1 npm run verify` →
+  647 modules, 1.2 MB bundle, exit 0.
+  NEXT: owner runs (or pastes to zyvo) the commit + `git push origin main` (NO tag → no Release),
+  then `~/watch-tavakkol-artifact.sh <runId>` pulls the Stage-1 APK into Download.
+  LESSON: restyle by REPLACING VALUES in the existing `StyleSheet.create` blocks and never renaming
+  a style key — screens reference them by name, and a rename is a visual-only change that still
+  breaks the app. Verify with the export gate, not by eye.
+
+- **EXPO-GO GATE RE-ASSERTED 2026-11-25 (owner order): no commit, no push, no CI, no APK, no
+  release until the Expo Go test passes.** Flow = Metro (localhost) → owner opens Expo Go →
+  visual/RTL/settings-behaviour test → owner approval → ONLY THEN git + CI. Nothing was committed
+  or pushed for v1.4.26; the tree holds the UI work uncommitted on `main` (HEAD still `6625ad7`).
+  Metro helper for THIS project: **`bash ~/restart-metro-tavakkol.sh`** (localhost, `CI=1`,
+  `--clear`, log `~/tavakkol-metro.log`) → `exp://127.0.0.1:8081`. Do NOT reuse
+  `~/restart-metro.sh` (RakaatCounter path) or `~/restart-metro-contacts.sh`.
+  Local evidence gathered without a screen: manifest 200 (name Tavakkol / slug focusblocker /
+  version **1.4.26** / sdk 58.0.0), Android dev bundle 200 **4,638,160 B** (cold 40 s), style-key
+  audit OK (10 files, no `styles.x` without a definition), token audit OK (28 COLORS / 5 RADIUS /
+  5 SPACE keys, every reference resolves), all 8 screen/component names present in the bundle,
+  `assets/background.jpg` + `assets/background_music.mp3` present, zero stale `#101820`/`#0C1218`.
+  EXPO GO LIMIT (report, never "fix"): the local `modules/focus-guard` native module does not exist
+  in Expo Go — `isAvailable` is false, config falls back to `EMPTY_CONFIG`, and the UI shows its
+  warning. So Protection ON/OFF, Delay Mode, Adult Lock, device-admin, keep-alive/FGS, debug-log
+  contents and the real blocking behaviour CANNOT be tested there; only layout, RTL, navigation,
+  fonts, colors and non-native settings screens can.
+
+## Google/Chrome page-content monitoring scope (owner order 2026-12-01)
+- Strictly defensive content-safety feature in the owner's own app. Do NOT display or generate sensitive
+  content; implement only detection logic and a safe-exit mechanism.
+- Implement Accessibility-based full-screen monitoring FIRST for the exact packages
+  `com.google.android.googlequicksearchbox` and `com.android.chrome`; OCR is deferred.
+- All other apps keep input/URL-only behavior; no full-screen scans for Telegram, Rubika or any other
+  app. Reuse existing keyword/domain rules, Protection gate and block/logging path.
+- Do not store/transmit page text, URLs or queries; logs stay minimal and content-free.
+- No APK build, commit, publish or project-doc update for this feature without explicit owner approval.
