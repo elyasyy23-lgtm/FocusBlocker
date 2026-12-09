@@ -15,6 +15,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import java.util.Locale
 
 /**
  * The actual guard. It lives in Kotlin (not in JS) on purpose: an accessibility
@@ -762,7 +763,7 @@ class FocusAccessibilityService : AccessibilityService() {
   private fun isTopWideSingleLineEditable(node: AccessibilityNodeInfo, root: AccessibilityNodeInfo): Boolean {
     val fieldLike = node.isEditable || node.isFocusable || isTextField(node)
     if (!fieldLike) return false
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && !node.isSingleLine) return false
+    if (!isSingleLineLike(node)) return false
     val rect = android.graphics.Rect()
     try {
       node.getBoundsInScreen(rect)
@@ -781,11 +782,11 @@ class FocusAccessibilityService : AccessibilityService() {
   }
 
   private fun nodeSignals(node: AccessibilityNodeInfo, root: AccessibilityNodeInfo): NodeSignals {
-    val hasUrlHint = isUrlBar(node)
+    val hasUrlHint = isUrlBar(idOf(node))
     val c = classNameOf(node)
     val editable = node.isEditable || c.contains("edittext") || c.contains("textfield") || c.contains("autocompletetextview")
     val urlLike = looksLikeUrl(node.text) || looksLikeUrl(node.hintText)
-    val singleLine = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP || node.isSingleLine
+    val singleLine = isSingleLineLike(node)
     val singleLineUrlEditable = editable && singleLine && (hasUrlHint || urlLike)
     return NodeSignals(
       hasUrlHint = hasUrlHint,
@@ -1059,6 +1060,32 @@ class FocusAccessibilityService : AccessibilityService() {
     if (viewId.isEmpty()) return false
     val lower = viewId.lowercase()
     return URL_BAR_HINTS.any { lower.contains(it) }
+  }
+
+  /**
+   * AccessibilityNodeInfo exposes no single-line flag (that is a TextView API),
+   * so approximate it: no newline and a compact height on screen.
+   */
+  private fun isSingleLineLike(node: AccessibilityNodeInfo): Boolean {
+    val text = node.text?.toString().orEmpty()
+    if (text.contains('\n')) return false
+    return try {
+      val rect = android.graphics.Rect()
+      node.getBoundsInScreen(rect)
+      val maxHeight = (96 * resources.displayMetrics.density).toInt().coerceAtLeast(96)
+      rect.height() in 1..maxHeight
+    } catch (_: Throwable) {
+      true
+    }
+  }
+
+  /** True when the text itself looks like an address (scheme, www, or dotted host). */
+  private fun looksLikeUrl(raw: CharSequence?): Boolean {
+    val text = raw?.toString()?.trim().orEmpty()
+    if (text.isEmpty() || text.any { it.isWhitespace() }) return false
+    val lower = text.lowercase(Locale.ROOT)
+    if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("www.")) return true
+    return HOST_PATTERN.containsMatchIn(lower)
   }
 
   private fun isTextField(node: AccessibilityNodeInfo): Boolean {
