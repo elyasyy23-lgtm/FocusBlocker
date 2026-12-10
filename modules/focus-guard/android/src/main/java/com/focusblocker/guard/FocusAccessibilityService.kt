@@ -843,7 +843,7 @@ class FocusAccessibilityService : AccessibilityService() {
     // and only for known browser packages or packages already identified as candidates
     // by a previous scan in this window. Unknown packages get a first window-change scan
     // to classify; non-candidates are not re-scanned on polls.
-    if (!windowChanged && !editEvent) return false
+    if (!editEvent) return false
     if (isKnownBrowserPackage(packageName)) return true
     if (windowChanged) return true
     return lastFullScanWindowKey == windowKey
