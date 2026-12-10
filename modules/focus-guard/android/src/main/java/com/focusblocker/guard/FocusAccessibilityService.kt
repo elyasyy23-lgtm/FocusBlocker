@@ -652,8 +652,10 @@ class FocusAccessibilityService : AccessibilityService() {
     val windowKey = "$windowPackage|${event.className?.toString() ?: ""}|${event.windowId}"
     val windowChanged = windowKey != lastScanPackage
     val editEvent = isEditEvent(event.eventType)
-    val gatedFullScan = shouldFullScanBrowser(windowPackage, windowKey, windowChanged, editEvent)
-    if (!windowChanged && !editEvent && !gatedFullScan && now - lastScanAt < SCAN_INTERVAL_MS) {
+    val contentChanged = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+    val scanSignal = editEvent || contentChanged
+    val gatedFullScan = shouldFullScanBrowser(windowPackage, windowKey, windowChanged, scanSignal)
+    if (!windowChanged && !scanSignal && !gatedFullScan && now - lastScanAt < SCAN_INTERVAL_MS) {
       recycleQuietly(root)
       return
     }
@@ -837,13 +839,13 @@ class FocusAccessibilityService : AccessibilityService() {
     packageName: String,
     windowKey: String,
     windowChanged: Boolean,
-    editEvent: Boolean,
+    scanSignal: Boolean,
   ): Boolean {
-    // Conservative fast gate: full scan on window change or edit/focus/selection/text event.
+    // Conservative fast gate: full scan on window change or edit/focus/selection/text/content event.
     // Known browser packages and packages already classified as browser candidates in this
     // window may scan on either signal. Unknown packages get a first window-change scan to
     // classify; non-candidates are not re-scanned on polls.
-    if (!windowChanged && !editEvent) return false
+    if (!windowChanged && !scanSignal) return false
     if (isKnownBrowserPackage(packageName)) return true
     if (windowChanged) return true
     return lastFullScanWindowKey == windowKey
