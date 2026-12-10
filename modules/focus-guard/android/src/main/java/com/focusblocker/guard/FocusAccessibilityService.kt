@@ -891,7 +891,7 @@ class FocusAccessibilityService : AccessibilityService() {
     // Pass 1: classify using active window (bounded) so we know if full scan is allowed.
     val activeSignals = ArrayList<NodeSignals>()
     val activeProbe = inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = activeSignals)
-    Log.d(TAG, "DBG PROBE pkg=$packageName nodes=${activeProbe.nodesVisited} hit=${activeProbe.hit != null} candidate=${activeAssessment.isCandidate} ambiguous=${activeAssessment.ambiguous} webView=${activeAssessment.hasWebView} urlBar=${activeAssessment.hasConcreteUrlBar}")
+    Log.d(TAG, "DBG PROBE pkg=$packageName hit=${activeProbe.hit != null} signals=${activeWindowSignals.size}")
     if (activeProbe.hit != null) {
       recycleExtraRoots(roots)
       return activeProbe.hit
@@ -928,7 +928,7 @@ class FocusAccessibilityService : AccessibilityService() {
     Log.d(TAG, "DBG SCAN_DECISION pkg=$packageName allowFull=$allowFullScan allowPartialWebView=$allowPartialWebViewScan ambiguous=${activeAssessment.ambiguous} webView=${activeAssessment.hasWebView} urlBar=${activeAssessment.hasConcreteUrlBar}")
     if (allowFullScan || allowPartialWebViewScan) {
       val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH, signalsOut = null, knownAssessment = activeAssessment)
-      Log.d(TAG, "DBG FULLSCAN pkg=$packageName nodes=${full.nodesVisited} hit=${full.hit != null}")
+      Log.d(TAG, "DBG FULLSCAN pkg=$packageName hit=${full.hit != null}")
       if (full.hit != null) { recycleExtraRoots(roots); return full.hit }
     } else if (activeAssessment.ambiguous) {
       // Ambiguous non-WebView: input keyword checks already done by probe; only allow domain when concrete URL bar exists.
