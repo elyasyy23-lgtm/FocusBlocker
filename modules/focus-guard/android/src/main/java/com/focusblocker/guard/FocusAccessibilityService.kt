@@ -655,7 +655,15 @@ class FocusAccessibilityService : AccessibilityService() {
     val contentChanged = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
     val scanSignal = editEvent || contentChanged
     val gatedFullScan = shouldFullScanBrowser(windowPackage, windowKey, windowChanged, scanSignal)
-    if (!windowChanged && !scanSignal && !gatedFullScan && now - lastScanAt < SCAN_INTERVAL_MS) {
+    val trustedForegroundBrowser = windowPackage?.let { FULL_SCREEN_SCAN_PACKAGES.contains(it) } == true
+    if (!trustedForegroundBrowser && !windowChanged && !scanSignal && !gatedFullScan && now - lastScanAt < SCAN_INTERVAL_MS) {
+      recycleQuietly(root)
+      return
+    }
+    // Resource optimization: deep full-screen scan only while trusted browser is in foreground.
+    // When user leaves browser (Telegram/Instagram/etc.), this path is not taken and
+    // the normal lightweight/input-field-only scan applies.
+    if (trustedForegroundBrowser && !windowChanged && !editEvent && now - lastScanAt < SCAN_INTERVAL_MS) {
       recycleQuietly(root)
       return
     }
@@ -841,10 +849,10 @@ class FocusAccessibilityService : AccessibilityService() {
     windowChanged: Boolean,
     scanSignal: Boolean,
   ): Boolean {
-    // Conservative fast gate: full scan on window change or edit/focus/selection/text/content event.
-    // Known browser packages and packages already classified as browser candidates in this
-    // window may scan on either signal. Unknown packages get a first window-change scan to
-    // classify; non-candidates are not re-scanned on polls.
+    // v1.4.27 restore: trusted Chrome/Google widget always gets full visible-screen scan
+    // while in foreground, regardless of candidate/window-key gating.
+    if (FULL_SCREEN_SCAN_PACKAGES.contains(packageName)) return true
+    // Unknown/other browsers keep conservative gating to save resources.
     if (!windowChanged && !scanSignal) return false
     if (isKnownBrowserPackage(packageName)) return true
     if (windowChanged) return true
@@ -912,15 +920,24 @@ class FocusAccessibilityService : AccessibilityService() {
     }
 
     // Determine if full scan should run.
+    // - Trusted FULL_SCREEN_SCAN_PACKAGES (Chrome, Google app): restore v1.4.27 behavior —
+    //   always full-scan visible screen text (keywords/adult) and allow domain match from
+    //   visible text like before. This is the proven path for Google results pages.
     // - Candidate browsers (known or detected): full page text scan for keywords/adult + domain only via concrete URL bar.
     // - Ambiguous WebView/browser-like packages (score 1-2, e.g. custom WebView browser with no URL bar hint):
     //   allow full-screen keyword/adult scan (partial) but NEVER domain extraction without a concrete URL bar.
+    val trustedFullScreen = FULL_SCREEN_SCAN_PACKAGES.contains(packageName)
     val allowFullScan = activeAssessment.isCandidate && gatedFullScan
-    val allowPartialWebViewScan = !allowFullScan && gatedFullScan && activeAssessment.ambiguous && activeAssessment.hasWebView
-    if (allowFullScan || allowPartialWebViewScan) lastFullScanWindowKey = "$packageName|${event.className?.toString() ?: ""}|${event.windowId}"
+    val allowTrustedLegacyScan = trustedFullScreen
+    val allowPartialWebViewScan = !allowFullScan && !allowTrustedLegacyScan && gatedFullScan && activeAssessment.ambiguous && activeAssessment.hasWebView
+    if (allowFullScan || allowTrustedLegacyScan || allowPartialWebViewScan) lastFullScanWindowKey = "$packageName|${event.className?.toString() ?: ""}|${event.windowId}"
 
     // Pass 2: full scan active window when allowed (re-scan with screen collection).
-    if (allowFullScan || allowPartialWebViewScan) {
+    if (allowTrustedLegacyScan) {
+      // v1.4.27 path: Chrome/Google app get full visible-screen scan at legacy depth.
+      val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = MAX_DEPTH, signalsOut = null, knownAssessment = activeAssessment)
+      if (full.hit != null) { recycleExtraRoots(roots); return full.hit }
+    } else if (allowFullScan || allowPartialWebViewScan) {
       val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH, signalsOut = null, knownAssessment = activeAssessment)
       if (full.hit != null) { recycleExtraRoots(roots); return full.hit }
     } else if (activeAssessment.ambiguous) {
@@ -1037,6 +1054,11 @@ class FocusAccessibilityService : AccessibilityService() {
     // Never extract domain from arbitrary page content.
     if (domains.isNotEmpty() && concreteUrlBar) {
       val host = blockedHostIn(urlTexts)
+      if (host != null) return TreeScan(Hit(REASON_DOMAIN, host, host), hasConcreteUrlBar = concreteUrlBar, hasWebView = hasWebView)
+    }
+    // v1.4.27 trusted packages (Chrome/Google app): also match domains visible in screen text.
+    if (domains.isNotEmpty() && FULL_SCREEN_SCAN_PACKAGES.contains(packageName) && !concreteUrlBar) {
+      val host = blockedHostIn(urlTexts + fullScreenTexts.map { it.toString() })
       if (host != null) return TreeScan(Hit(REASON_DOMAIN, host, host), hasConcreteUrlBar = concreteUrlBar, hasWebView = hasWebView)
     }
 

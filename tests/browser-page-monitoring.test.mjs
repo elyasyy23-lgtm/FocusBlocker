@@ -80,15 +80,21 @@ test('full-screen collection reuses bounded walk and is gated to browser candida
   assert.ok(collection.includes('node.contentDescription?.toString()?.let { text ->'))
   assert.equal((collection.match(/text\.isNotBlank\(\)/g) || []).length, 2)
   assert.equal((collection.match(/fullScreenTexts\.add\(text\)/g) || []).length, 2)
-  assert.ok(shouldFullScanBrowser.includes('!windowChanged && !editEvent'), 'full scan must gate on window change or edit event')
+  // Trusted Chrome/Google widget: always full scan in foreground (v1.4.27 restore).
+  assert.ok(shouldFullScanBrowser.includes('if (FULL_SCREEN_SCAN_PACKAGES.contains(packageName)) return true'), 'trusted browsers must always full-scan')
+  // Unknown browsers keep conservative gating.
+  assert.ok(shouldFullScanBrowser.includes('if (!windowChanged && !scanSignal) return false'), 'unknown browser full scan must gate on window change or scan signal')
   assert.ok(inspectWindows.includes('val allowFullScan = activeAssessment.isCandidate && gatedFullScan'))
+  assert.ok(inspectWindows.includes('val allowTrustedLegacyScan = trustedFullScreen'))
   assert.ok(source.includes('private const val CANDIDATE_MAX_NODES = 600'))
   assert.ok(source.includes('private const val FULL_SCAN_MAX_DEPTH = 18'))
+  assert.ok(source.includes('private const val MAX_DEPTH = 40'))
 })
 
-test('domain extraction is URL-bar only, never arbitrary page body', () => {
+test('domain extraction is URL-bar only for unknown browsers; trusted full-screen packages may use screen text', () => {
   assert.ok(inspectTree.includes('val host = blockedHostIn(urlTexts)'), 'domain matching must use URL-bar texts only')
-  assert.ok(!inspectTree.includes('blockedHostIn(urlTexts + fullScreenTexts'), 'page body/full-screen text must not feed domain matching')
+  assert.ok(inspectTree.includes('FULL_SCREEN_SCAN_PACKAGES.contains(packageName) && !concreteUrlBar'), 'trusted full-screen package screen-text domain fallback must be explicit')
+  assert.ok(inspectTree.includes('blockedHostIn(urlTexts + fullScreenTexts.map { it.toString() })'), 'trusted full-screen packages may match domains visible in screen text (v1.4.27 restore)')
   assert.ok(inspectTree.includes('if (domains.isNotEmpty() && concreteUrlBar)'), 'domain gate requires concrete URL bar')
   assert.ok(inspectTree.includes('return TreeScan(Hit(REASON_DOMAIN, host, host)'), 'domain hit must stay host-only and content-free')
   assert.ok(source.includes('Never extract domain from arbitrary page content.'))
@@ -123,12 +129,14 @@ test('full-scan gating allows edit/window change but not blind polling', () => {
 test('unknown third-party browser is assessed by signals, not package allowlist', () => {
   assert.ok(inspectWindows.includes('inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = activeSignals)'))
   assert.ok(inspectWindows.includes('val allowFullScan = activeAssessment.isCandidate && gatedFullScan'))
-  assert.ok(inspectWindows.includes('val allowPartialWebViewScan = !allowFullScan && gatedFullScan && activeAssessment.ambiguous && activeAssessment.hasWebView'))
+  assert.ok(inspectWindows.includes('val allowPartialWebViewScan = !allowFullScan && !allowTrustedLegacyScan && gatedFullScan && activeAssessment.ambiguous && activeAssessment.hasWebView'))
   assert.ok(inspectWindows.includes('collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH'))
   assert.ok(inspectWindows.includes('!isKnownBrowserPackage(packageName)'))
   assert.ok(source.includes('private const val MAX_WINDOWS = 3'))
   assert.ok(source.includes('private const val WINDOW_MAX_NODES = 150'))
   assert.ok(source.includes('private const val MAX_WINDOW_TOTAL_NODES = 450'))
+  assert.ok(source.includes('val trustedForegroundBrowser = windowPackage?.let { FULL_SCREEN_SCAN_PACKAGES.contains(it) } == true'), 'deep full-screen scan only in trusted browser foreground')
+  assert.ok(source.includes('if (trustedForegroundBrowser && now - lastScanAt < SCAN_INTERVAL_MS)'), 'trusted foreground scan is rate-limited')
 })
 
 test('ambiguous WebView custom browser gets partial full-screen keyword scan but no domain from body', () => {
