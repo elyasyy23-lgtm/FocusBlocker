@@ -655,7 +655,10 @@ class FocusAccessibilityService : AccessibilityService() {
     val contentChanged = event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
     val scanSignal = editEvent || contentChanged
     val gatedFullScan = shouldFullScanBrowser(windowPackage, windowKey, windowChanged, scanSignal)
+    val evName = AccessibilityEvent.eventTypeToString(event.eventType)
+    Log.d(TAG, "DBG ev=$evName pkg=$windowPackage winChg=$windowChanged edit=$editEvent content=$contentChanged signal=$scanSignal gated=$gatedFullScan")
     if (!windowChanged && !scanSignal && !gatedFullScan && now - lastScanAt < SCAN_INTERVAL_MS) {
+      Log.d(TAG, "DBG SKIP_THROTTLE pkg=$windowPackage")
       recycleQuietly(root)
       return
     }
@@ -664,6 +667,7 @@ class FocusAccessibilityService : AccessibilityService() {
 
     try {
       val hit = inspectWindows(root, windowPackage, event, gatedFullScan)
+      Log.d(TAG, "DBG RESULT pkg=$windowPackage hit=${hit != null}")
       if (hit != null) {
         if (hit.reason == REASON_KEYWORD) {
           FocusGuardStore.logEvent(
@@ -887,6 +891,7 @@ class FocusAccessibilityService : AccessibilityService() {
     // Pass 1: classify using active window (bounded) so we know if full scan is allowed.
     val activeSignals = ArrayList<NodeSignals>()
     val activeProbe = inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = activeSignals)
+    Log.d(TAG, "DBG PROBE pkg=$packageName nodes=${activeProbe.nodesVisited} hit=${activeProbe.hit != null} candidate=${activeAssessment.isCandidate} ambiguous=${activeAssessment.ambiguous} webView=${activeAssessment.hasWebView} urlBar=${activeAssessment.hasConcreteUrlBar}")
     if (activeProbe.hit != null) {
       recycleExtraRoots(roots)
       return activeProbe.hit
@@ -920,8 +925,10 @@ class FocusAccessibilityService : AccessibilityService() {
     if (allowFullScan || allowPartialWebViewScan) lastFullScanWindowKey = "$packageName|${event.className?.toString() ?: ""}|${event.windowId}"
 
     // Pass 2: full scan active window when allowed (re-scan with screen collection).
+    Log.d(TAG, "DBG SCAN_DECISION pkg=$packageName allowFull=$allowFullScan allowPartialWebView=$allowPartialWebViewScan gated=$gatedFullScan ambiguous=${activeAssessment.ambiguous} webView=${activeAssessment.hasWebView} urlBar=${activeAssessment.hasConcreteUrlBar}")
     if (allowFullScan || allowPartialWebViewScan) {
       val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH, signalsOut = null, knownAssessment = activeAssessment)
+      Log.d(TAG, "DBG FULLSCAN pkg=$packageName nodes=${full.nodesVisited} hit=${full.hit != null}")
       if (full.hit != null) { recycleExtraRoots(roots); return full.hit }
     } else if (activeAssessment.ambiguous) {
       // Ambiguous non-WebView: input keyword checks already done by probe; only allow domain when concrete URL bar exists.
