@@ -114,7 +114,7 @@ test('keyword and adult gate scans gated full-screen text without leaking conten
 })
 
 test('full-scan gating allows edit/window change but not blind polling', () => {
-  assert.ok(shouldFullScanBrowser.includes('if (!windowChanged && !editEvent) return false'))
+  assert.ok(shouldFullScanBrowser.includes('if (!windowChanged && !scanSignal) return false'))
   assert.ok(shouldFullScanBrowser.includes('if (isKnownBrowserPackage(packageName)) return true'))
   assert.ok(shouldFullScanBrowser.includes('if (windowChanged) return true'))
   assert.ok(shouldFullScanBrowser.includes('return lastFullScanWindowKey == windowKey'))
