@@ -1,10 +1,2 @@
-/**
- * Build identity, shown in Settings → About. Keep in sync with app.json
- * (`expo.version` / `expo.android.versionCode`) — the CI artifact is named from
- * these values too.
- */
-export const APP_NAME = 'Tavakkol';
-export const VERSION = '1.4.30';
-export const VERSION_CODE = 39;
-
-export const VERSION_LABEL = `${VERSION} (${VERSION_CODE})`;
+export const APP_VERSION = '1.4.31';
+export const ANDROID_VERSION_CODE = 40;
