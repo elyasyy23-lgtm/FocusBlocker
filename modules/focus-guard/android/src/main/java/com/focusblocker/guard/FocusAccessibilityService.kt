@@ -891,7 +891,7 @@ class FocusAccessibilityService : AccessibilityService() {
     // Pass 1: classify using active window (bounded) so we know if full scan is allowed.
     val activeSignals = ArrayList<NodeSignals>()
     val activeProbe = inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = activeSignals)
-    Log.d(TAG, "DBG PROBE pkg=$packageName hit=${activeProbe.hit != null} signals=${activeWindowSignals.size}")
+    Log.d(TAG, "DBG PROBE pkg=$packageName hit=${activeProbe.hit != null}")
     if (activeProbe.hit != null) {
       recycleExtraRoots(roots)
       return activeProbe.hit
