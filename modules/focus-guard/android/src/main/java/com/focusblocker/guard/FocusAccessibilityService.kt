@@ -839,11 +839,11 @@ class FocusAccessibilityService : AccessibilityService() {
     windowChanged: Boolean,
     editEvent: Boolean,
   ): Boolean {
-    // Conservative fast gate: full scan only on window change or edit/focus event
-    // and only for known browser packages or packages already identified as candidates
-    // by a previous scan in this window. Unknown packages get a first window-change scan
-    // to classify; non-candidates are not re-scanned on polls.
-    if (!editEvent) return false
+    // Conservative fast gate: full scan on window change or edit/focus/selection/text event.
+    // Known browser packages and packages already classified as browser candidates in this
+    // window may scan on either signal. Unknown packages get a first window-change scan to
+    // classify; non-candidates are not re-scanned on polls.
+    if (!windowChanged && !editEvent) return false
     if (isKnownBrowserPackage(packageName)) return true
     if (windowChanged) return true
     return lastFullScanWindowKey == windowKey
@@ -909,16 +909,20 @@ class FocusAccessibilityService : AccessibilityService() {
       return null
     }
 
-    // Determine if full scan should run: candidate + gated event/window change.
+    // Determine if full scan should run.
+    // - Candidate browsers (known or detected): full page text scan for keywords/adult + domain only via concrete URL bar.
+    // - Ambiguous WebView/browser-like packages (score 1-2, e.g. custom WebView browser with no URL bar hint):
+    //   allow full-screen keyword/adult scan (partial) but NEVER domain extraction without a concrete URL bar.
     val allowFullScan = activeAssessment.isCandidate && gatedFullScan
-    if (allowFullScan) lastFullScanWindowKey = "$packageName|${event.className?.toString() ?: ""}|${event.windowId}"
+    val allowPartialWebViewScan = !allowFullScan && gatedFullScan && activeAssessment.ambiguous && activeAssessment.hasWebView
+    if (allowFullScan || allowPartialWebViewScan) lastFullScanWindowKey = "$packageName|${event.className?.toString() ?: ""}|${event.windowId}"
 
     // Pass 2: full scan active window when allowed (re-scan with screen collection).
-    if (allowFullScan) {
+    if (allowFullScan || allowPartialWebViewScan) {
       val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH, signalsOut = null, knownAssessment = activeAssessment)
       if (full.hit != null) { recycleExtraRoots(roots); return full.hit }
     } else if (activeAssessment.ambiguous) {
-      // Ambiguous: input keyword checks already done by probe; only allow domain when concrete URL bar exists.
+      // Ambiguous non-WebView: input keyword checks already done by probe; only allow domain when concrete URL bar exists.
       if (activeAssessment.hasConcreteUrlBar && domains.isNotEmpty()) {
         val urlOnly = inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = null, domainOnly = true, knownAssessment = activeAssessment)
         if (urlOnly.hit != null) { recycleExtraRoots(roots); return urlOnly.hit }
