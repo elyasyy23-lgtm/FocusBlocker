@@ -136,7 +136,7 @@ test('unknown third-party browser is assessed by signals, not package allowlist'
   assert.ok(source.includes('private const val WINDOW_MAX_NODES = 150'))
   assert.ok(source.includes('private const val MAX_WINDOW_TOTAL_NODES = 450'))
   assert.ok(source.includes('val trustedForegroundBrowser = windowPackage?.let { FULL_SCREEN_SCAN_PACKAGES.contains(it) } == true'), 'deep full-screen scan only in trusted browser foreground')
-  assert.ok(source.includes('if (trustedForegroundBrowser && now - lastScanAt < SCAN_INTERVAL_MS)'), 'trusted foreground scan is rate-limited')
+  assert.ok(source.includes('if (trustedForegroundBrowser && !windowChanged && !editEvent && now - lastScanAt < SCAN_INTERVAL_MS)'), 'trusted foreground scan is rate-limited')
 })
 
 test('ambiguous WebView custom browser gets partial full-screen keyword scan but no domain from body', () => {

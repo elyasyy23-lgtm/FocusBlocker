@@ -52,7 +52,7 @@ class FocusAccessibilityService : AccessibilityService() {
     private const val BLOCK_COOLDOWN_MS = 900L
     private const val SCAN_INTERVAL_MS = 350L
     private const val MAX_DEPTH = 40
-    private const val FULL_SCAN_MAX_DEPTH = 18
+    private const val FULL_SCAN_MAX_DEPTH = 40
     private const val MAX_NODES = 600
     private const val CANDIDATE_MAX_NODES = 600
     private const val WINDOW_MAX_NODES = 150
@@ -832,8 +832,11 @@ class FocusAccessibilityService : AccessibilityService() {
     if (hasWebView) score += 2
     if (hasAffordance) score += 1
     if (isKnownBrowserPackage(packageName)) score += 1
-    val isCandidate = score >= 3
-    val ambiguous = score in 1..2
+    // Any app hosting a WebView with a detectable URL/address-bar signal is a browser
+    // candidate (heuristic browser), so its rendered page text gets scanned. An app with a
+    // WebView but no URL signal stays ambiguous (partial scan only) to avoid false positives.
+    val isCandidate = score >= 3 || (hasWebView && (hasUrlHint || hasTopWide))
+    val ambiguous = score in 1..2 && !isCandidate
     return BrowserAssessment(
       score = score,
       isCandidate = isCandidate,
