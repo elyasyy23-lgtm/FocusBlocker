@@ -925,7 +925,7 @@ class FocusAccessibilityService : AccessibilityService() {
     if (allowFullScan || allowPartialWebViewScan) lastFullScanWindowKey = "$packageName|${event.className?.toString() ?: ""}|${event.windowId}"
 
     // Pass 2: full scan active window when allowed (re-scan with screen collection).
-    Log.d(TAG, "DBG SCAN_DECISION pkg=$packageName allowFull=$allowFullScan allowPartialWebView=$allowPartialWebViewScan gated=$gatedFullScan ambiguous=${activeAssessment.ambiguous} webView=${activeAssessment.hasWebView} urlBar=${activeAssessment.hasConcreteUrlBar}")
+    Log.d(TAG, "DBG SCAN_DECISION pkg=$packageName allowFull=$allowFullScan allowPartialWebView=$allowPartialWebViewScan ambiguous=${activeAssessment.ambiguous} webView=${activeAssessment.hasWebView} urlBar=${activeAssessment.hasConcreteUrlBar}")
     if (allowFullScan || allowPartialWebViewScan) {
       val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH, signalsOut = null, knownAssessment = activeAssessment)
       Log.d(TAG, "DBG FULLSCAN pkg=$packageName nodes=${full.nodesVisited} hit=${full.hit != null}")
