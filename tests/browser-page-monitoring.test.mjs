@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const SERVICE_PATH = new URL(
+const SERVICE_PATH = process.env.SVC_PATH || new URL(
   '../modules/focus-guard/android/src/main/java/com/focusblocker/guard/FocusAccessibilityService.kt',
   import.meta.url,
 )
@@ -123,9 +123,19 @@ test('full-scan gating allows edit/window change but not blind polling', () => {
 test('unknown third-party browser is assessed by signals, not package allowlist', () => {
   assert.ok(inspectWindows.includes('inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = activeSignals)'))
   assert.ok(inspectWindows.includes('val allowFullScan = activeAssessment.isCandidate && gatedFullScan'))
-  assert.ok(inspectWindows.includes('val allowFullScan = activeAssessment.isCandidate && gatedFullScan'))
+  assert.ok(inspectWindows.includes('val allowPartialWebViewScan = !allowFullScan && gatedFullScan && activeAssessment.ambiguous && activeAssessment.hasWebView'))
+  assert.ok(inspectWindows.includes('collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH'))
   assert.ok(inspectWindows.includes('!isKnownBrowserPackage(packageName)'))
   assert.ok(source.includes('private const val MAX_WINDOWS = 3'))
   assert.ok(source.includes('private const val WINDOW_MAX_NODES = 150'))
   assert.ok(source.includes('private const val MAX_WINDOW_TOTAL_NODES = 450'))
+})
+
+test('ambiguous WebView custom browser gets partial full-screen keyword scan but no domain from body', () => {
+  assert.ok(inspectWindows.includes('activeAssessment.ambiguous && activeAssessment.hasWebView'))
+  // full-screen collection feeds keyword/adult scan; domain still requires concreteUrlBar
+  assert.ok(source.includes('if (domains.isNotEmpty() && concreteUrlBar) {'))
+  assert.ok(source.includes('Never extract domain from arbitrary page content'))
+  // scan can run for candidate OR partial webview scan
+  assert.ok(inspectWindows.includes('if (allowFullScan || allowPartialWebViewScan) {'))
 })
