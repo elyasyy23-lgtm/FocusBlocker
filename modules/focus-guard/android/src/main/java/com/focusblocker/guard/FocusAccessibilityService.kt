@@ -15,6 +15,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import java.util.Locale
 
 /**
  * The actual guard. It lives in Kotlin (not in JS) on purpose: an accessibility
@@ -51,7 +52,12 @@ class FocusAccessibilityService : AccessibilityService() {
     private const val BLOCK_COOLDOWN_MS = 900L
     private const val SCAN_INTERVAL_MS = 350L
     private const val MAX_DEPTH = 40
+    private const val FULL_SCAN_MAX_DEPTH = 18
     private const val MAX_NODES = 600
+    private const val CANDIDATE_MAX_NODES = 600
+    private const val WINDOW_MAX_NODES = 150
+    private const val MAX_WINDOWS = 3
+    private const val MAX_WINDOW_TOTAL_NODES = 450
     /** Strict lock (v1.3.1): how often the system pages are re-inspected. */
     private const val STRICT_SCAN_MS = 500L
     private const val STRICT_MAX_NODES = 220
@@ -278,6 +284,7 @@ class FocusAccessibilityService : AccessibilityService() {
   private var lastBlockAt = 0L
   private var lastScanAt = 0L
   private var lastScanPackage: String? = null
+  private var lastFullScanWindowKey: String? = null
 
   /** Strict-lock guard throttle: one tree scan per STRICT_SCAN_MS at most. */
   private var lastStrictScanAt = 0L
@@ -642,15 +649,19 @@ class FocusAccessibilityService : AccessibilityService() {
 
     // 2. Tree walk for everything the event does not carry: input fields that did
     //    not emit the event, and the browser address bar. Throttled per app.
-    if (windowPackage == lastScanPackage && now - lastScanAt < SCAN_INTERVAL_MS) {
+    val windowKey = "$windowPackage|${event.className?.toString() ?: ""}|${event.windowId}"
+    val windowChanged = windowKey != lastScanPackage
+    val editEvent = isEditEvent(event.eventType)
+    val gatedFullScan = shouldFullScanBrowser(windowPackage, windowKey, windowChanged, editEvent)
+    if (!windowChanged && !editEvent && !gatedFullScan && now - lastScanAt < SCAN_INTERVAL_MS) {
       recycleQuietly(root)
       return
     }
-    lastScanPackage = windowPackage
+    lastScanPackage = windowKey
     lastScanAt = now
 
     try {
-      val hit = inspectTree(root, windowPackage)
+      val hit = inspectWindows(root, windowPackage, event, gatedFullScan)
       if (hit != null) {
         if (hit.reason == REASON_KEYWORD) {
           FocusGuardStore.logEvent(
@@ -707,19 +718,255 @@ class FocusAccessibilityService : AccessibilityService() {
     else -> false
   }
 
-  /**
-   * Walks the live tree once. Input fields and address bars are collected for
-   * every app; Google and Chrome additionally expose their visible screen text
-   * to the same local rules. No text is stored or logged.
-   */
-  private fun inspectTree(root: AccessibilityNodeInfo, packageName: String): Hit? {
-    // An excluded app is invisible to the guard, whatever the tree says.
+  private fun isEditEvent(eventType: Int): Boolean = when (eventType) {
+    AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+    AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED,
+    AccessibilityEvent.TYPE_VIEW_FOCUSED -> true
+    else -> false
+  }
+
+  private data class NodeSignals(
+    val hasUrlHint: Boolean,
+    val hasBrowserAffordance: Boolean,
+    val hasWebView: Boolean,
+    val hasEditable: Boolean,
+    val hasSingleLineUrlEditable: Boolean,
+    val hasTopWideSingleLineUrlEditable: Boolean,
+  )
+
+  private fun classNameOf(node: AccessibilityNodeInfo): String =
+    node.className?.toString()?.lowercase(Locale.ROOT) ?: ""
+
+  private fun idOf(node: AccessibilityNodeInfo): String =
+    node.viewIdResourceName?.lowercase(Locale.ROOT) ?: ""
+
+  private fun textOf(node: AccessibilityNodeInfo): String =
+    node.text?.toString().orEmpty()
+
+  private fun isWebViewNode(node: AccessibilityNodeInfo): Boolean {
+    val c = classNameOf(node)
+    return c.contains("webview")
+  }
+
+  private fun isKnownBrowserPackage(packageName: String): Boolean = BROWSER_PACKAGES.contains(packageName)
+
+  private fun hasBrowserAffordanceSignal(node: AccessibilityNodeInfo): Boolean {
+    val id = idOf(node)
+    val desc = node.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+    val hay = "$id $desc"
+    return hay.contains("reload") || hay.contains("refresh") || hay.contains("home") ||
+      hay.contains("forward") || hay.contains("back") || hay.contains("tab") ||
+      hay.contains("omnibox") || hay.contains("address") || hay.contains("url") ||
+      hay.contains("search")
+  }
+
+  private fun isTopWideSingleLineEditable(node: AccessibilityNodeInfo, root: AccessibilityNodeInfo): Boolean {
+    val fieldLike = node.isEditable || node.isFocusable || isTextField(node)
+    if (!fieldLike) return false
+    if (!isSingleLineLike(node)) return false
+    val rect = android.graphics.Rect()
+    try {
+      node.getBoundsInScreen(rect)
+      val rootRect = android.graphics.Rect()
+      root.getBoundsInScreen(rootRect)
+      val width = rect.width()
+      val rootWidth = rootRect.width().coerceAtLeast(1)
+      val top = rect.top
+      val rootTop = rootRect.top
+      val nearTop = top <= rootTop + (rootRect.height() * 0.35).toInt() + 200
+      val wide = width >= (rootWidth * 0.45).toInt()
+      return nearTop && wide
+    } catch (_: Throwable) {
+      return false
+    }
+  }
+
+  private fun nodeSignals(node: AccessibilityNodeInfo, root: AccessibilityNodeInfo): NodeSignals {
+    val hasUrlHint = isUrlBar(idOf(node))
+    val c = classNameOf(node)
+    val editable = node.isEditable || c.contains("edittext") || c.contains("textfield") || c.contains("autocompletetextview")
+    val urlLike = looksLikeUrl(node.text) || looksLikeUrl(node.hintText)
+    val singleLine = isSingleLineLike(node)
+    val singleLineUrlEditable = editable && singleLine && (hasUrlHint || urlLike)
+    return NodeSignals(
+      hasUrlHint = hasUrlHint,
+      hasBrowserAffordance = hasBrowserAffordanceSignal(node),
+      hasWebView = isWebViewNode(node),
+      hasEditable = editable,
+      hasSingleLineUrlEditable = singleLineUrlEditable,
+      hasTopWideSingleLineUrlEditable = isTopWideSingleLineEditable(node, root) && (hasUrlHint || urlLike || singleLineUrlEditable),
+    )
+  }
+
+  private data class BrowserAssessment(
+    val score: Int,
+    val isCandidate: Boolean,
+    val hasConcreteUrlBar: Boolean,
+    val hasWebView: Boolean,
+    val ambiguous: Boolean,
+  )
+
+  private fun assessBrowserCandidate(signals: List<NodeSignals>, packageName: String): BrowserAssessment {
+    var hasUrlHint = false
+    var hasTopWide = false
+    var hasWebView = false
+    var hasAffordance = false
+    for (s in signals) {
+      hasUrlHint = hasUrlHint || s.hasUrlHint
+      hasTopWide = hasTopWide || s.hasTopWideSingleLineUrlEditable
+      hasWebView = hasWebView || s.hasWebView
+      hasAffordance = hasAffordance || s.hasBrowserAffordance
+    }
+    var score = 0
+    if (hasUrlHint || hasTopWide) score += 3
+    if (hasWebView) score += 2
+    if (hasAffordance) score += 1
+    if (isKnownBrowserPackage(packageName)) score += 1
+    val isCandidate = score >= 3
+    val ambiguous = score in 1..2
+    return BrowserAssessment(
+      score = score,
+      isCandidate = isCandidate,
+      hasConcreteUrlBar = hasUrlHint || hasTopWide,
+      hasWebView = hasWebView,
+      ambiguous = ambiguous,
+    )
+  }
+
+  private fun shouldFullScanBrowser(
+    packageName: String,
+    windowKey: String,
+    windowChanged: Boolean,
+    editEvent: Boolean,
+  ): Boolean {
+    // Conservative fast gate: full scan only on window change or edit/focus event
+    // and only for known browser packages or packages already identified as candidates
+    // by a previous scan in this window. Unknown packages get a first window-change scan
+    // to classify; non-candidates are not re-scanned on polls.
+    if (!editEvent) return false
+    if (isKnownBrowserPackage(packageName)) return true
+    if (windowChanged) return true
+    return lastFullScanWindowKey == windowKey
+  }
+
+  private data class TreeScan(
+    val hit: Hit? = null,
+    val signals: List<NodeSignals> = emptyList(),
+    val hasConcreteUrlBar: Boolean = false,
+    val hasWebView: Boolean = false,
+  )
+
+  private fun inspectWindows(
+    activeRoot: AccessibilityNodeInfo,
+    packageName: String,
+    event: AccessibilityEvent,
+    gatedFullScan: Boolean,
+  ): Hit? {
     if (isExcludedPackage(packageName)) return null
+
+    val roots = ArrayList<Pair<AccessibilityNodeInfo, Boolean>>() // root, isActive
+    roots.add(activeRoot to true)
+    try {
+      val wins = windows
+      if (wins != null) {
+        for (w in wins) {
+          if (roots.size >= MAX_WINDOWS) break
+          val wr = try { w.root } catch (_: Throwable) { null } ?: continue
+          val wp = try { wr.packageName?.toString() } catch (_: Throwable) { null }
+          if (wp != packageName) { recycleQuietly(wr); continue }
+          if (wr == activeRoot) { recycleQuietly(wr); continue }
+          roots.add(wr to false)
+        }
+      }
+    } catch (_: Throwable) {
+      // windows not available; fall back to active root only
+    }
+
+    // Pass 1: classify using active window (bounded) so we know if full scan is allowed.
+    val activeSignals = ArrayList<NodeSignals>()
+    val activeProbe = inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = activeSignals)
+    if (activeProbe.hit != null) {
+      recycleExtraRoots(roots)
+      return activeProbe.hit
+    }
+    val activeAssessmentRaw = assessBrowserCandidate(activeSignals, packageName)
+    val activeAssessment = if (isKnownBrowserPackage(packageName) && !activeAssessmentRaw.isCandidate) {
+      activeAssessmentRaw.copy(isCandidate = true, score = maxOf(activeAssessmentRaw.score, 3))
+    } else activeAssessmentRaw
+
+    // For non-browser non-candidate packages, keep the old cheap behavior:
+    // input/keyword only; do not do expensive full-screen/page scans.
+    if (!activeAssessment.isCandidate && !activeAssessment.ambiguous && !isKnownBrowserPackage(packageName)) {
+      // still check other windows only for URL bars / inputs (small) if any
+      var total = 140
+      for (i in 1 until roots.size) {
+        if (total >= MAX_WINDOW_TOTAL_NODES) break
+        val r = inspectTree(roots[i].first, packageName, collectFullScreen = false, maxNodes = minOf(WINDOW_MAX_NODES, MAX_WINDOW_TOTAL_NODES - total), maxDepth = 10, signalsOut = null)
+        total += WINDOW_MAX_NODES
+        if (r.hit != null) { recycleExtraRoots(roots); return r.hit }
+      }
+      recycleExtraRoots(roots)
+      return null
+    }
+
+    // Determine if full scan should run: candidate + gated event/window change.
+    val allowFullScan = activeAssessment.isCandidate && gatedFullScan
+    if (allowFullScan) lastFullScanWindowKey = "$packageName|${event.className?.toString() ?: ""}|${event.windowId}"
+
+    // Pass 2: full scan active window when allowed (re-scan with screen collection).
+    if (allowFullScan) {
+      val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH, signalsOut = null, knownAssessment = activeAssessment)
+      if (full.hit != null) { recycleExtraRoots(roots); return full.hit }
+    } else if (activeAssessment.ambiguous) {
+      // Ambiguous: input keyword checks already done by probe; only allow domain when concrete URL bar exists.
+      if (activeAssessment.hasConcreteUrlBar && domains.isNotEmpty()) {
+        val urlOnly = inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = null, domainOnly = true, knownAssessment = activeAssessment)
+        if (urlOnly.hit != null) { recycleExtraRoots(roots); return urlOnly.hit }
+      }
+    }
+
+    // Other windows (bounded): only inspect when active is candidate/ambiguous or to find URL bar.
+    var total = if (allowFullScan) CANDIDATE_MAX_NODES else 140
+    for (i in 1 until roots.size) {
+      if (total >= MAX_WINDOW_TOTAL_NODES) break
+      val budget = minOf(WINDOW_MAX_NODES, MAX_WINDOW_TOTAL_NODES - total)
+      val r = inspectTree(roots[i].first, packageName, collectFullScreen = false, maxNodes = budget, maxDepth = 10, signalsOut = null, knownAssessment = activeAssessment)
+      total += budget
+      if (r.hit != null) { recycleExtraRoots(roots); return r.hit }
+    }
+
+    recycleExtraRoots(roots)
+    return null
+  }
+
+  private fun recycleExtraRoots(roots: List<Pair<AccessibilityNodeInfo, Boolean>>) {
+    // activeRoot (index 0, isActive true) is recycled by caller's finally.
+    for (i in 1 until roots.size) {
+      recycleQuietly(roots[i].first)
+    }
+  }
+
+  /**
+   * Walks a window tree once. Input fields and address bars are collected for
+   * every app; browser candidates may additionally expose visible screen text
+   * to the same local rules (only when collectFullScreen=true). No text is stored or logged.
+   */
+  private fun inspectTree(
+    root: AccessibilityNodeInfo,
+    packageName: String,
+    collectFullScreen: Boolean = false,
+    maxNodes: Int = MAX_NODES,
+    maxDepth: Int = MAX_DEPTH,
+    signalsOut: MutableList<NodeSignals>? = null,
+    domainOnly: Boolean = false,
+    knownAssessment: BrowserAssessment? = null,
+  ): TreeScan {
+    // An excluded app is invisible to the guard, whatever the tree says.
+    if (isExcludedPackage(packageName)) return TreeScan()
     val urlTexts = ArrayList<String>()
     val inputTexts = ArrayList<CharSequence>()
     var hasUrlBar = false
-    val isBrowser = packageName in BROWSER_PACKAGES
-    val scanFullScreen = packageName in FULL_SCREEN_SCAN_PACKAGES
+    var hasWebView = false
     val screenDetail =
       if (packageName == "com.google.android.googlequicksearchbox") DETAIL_SCREEN_TEXT else DETAIL_PAGE_TEXT
     val fullScreenTexts = ArrayList<CharSequence>()
@@ -728,36 +975,35 @@ class FocusAccessibilityService : AccessibilityService() {
     queue.addLast(root to 0)
     var visited = 0
 
-    while (queue.isNotEmpty() && visited < MAX_NODES) {
+    while (queue.isNotEmpty() && visited < maxNodes) {
       val entry = queue.removeFirst()
       val node = entry.first
       val depth = entry.second
       visited += 1
 
+      val sig = nodeSignals(node, root)
+      signalsOut?.add(sig)
+      if (sig.hasWebView) hasWebView = true
+
       val viewId = node.viewIdResourceName ?: ""
-      if (isUrlBar(viewId)) {
+      val nodeIsUrlBar = sig.hasUrlHint
+      if (nodeIsUrlBar) {
         hasUrlBar = true
         node.text?.let {
           // An address bar is also an input field: a blocked keyword typed into
           // the omnibox must be caught by the keyword rule too.
           urlTexts.add(it.toString())
-          inputTexts.add(it)
+          if (!domainOnly) inputTexts.add(it)
         }
         node.contentDescription?.let { urlTexts.add(it.toString()) }
       } else if (isTextField(node)) {
-        node.text?.let { inputTexts.add(it) }
-        node.contentDescription?.let { inputTexts.add(it) }
-      } else if (isBrowser) {
-        // Fallback for browsers whose toolbar is hidden or unnamed: an explicit
-        // URL string anywhere in the window is still a URL.
-        node.text?.toString()?.let { text ->
-          if (text.contains("://") || text.startsWith("www.", ignoreCase = true)) {
-            urlTexts.add(text)
-          }
+        if (!domainOnly) {
+          node.text?.let { inputTexts.add(it) }
+          node.contentDescription?.let { inputTexts.add(it) }
         }
       }
 
-      if (scanFullScreen) {
+      if (collectFullScreen) {
         node.text?.toString()?.let { text ->
           if (text.isNotBlank()) fullScreenTexts.add(text)
         }
@@ -766,7 +1012,7 @@ class FocusAccessibilityService : AccessibilityService() {
         }
       }
 
-      if (depth >= MAX_DEPTH) continue
+      if (depth >= maxDepth) continue
       for (index in 0 until node.childCount) {
         val child = try {
           node.getChild(index)
@@ -777,38 +1023,69 @@ class FocusAccessibilityService : AccessibilityService() {
       }
     }
 
+    val assessment = knownAssessment ?: assessBrowserCandidate(signalsOut ?: emptyList(), packageName)
+    val concreteUrlBar = hasUrlBar || assessment.hasConcreteUrlBar
+
     // Domains win over keywords: a blocked site is blocked whatever its text is.
-    if (domains.isNotEmpty() && (hasUrlBar || isBrowser || scanFullScreen)) {
-      val host = blockedHostIn(urlTexts + fullScreenTexts.map { it.toString() })
-      if (host != null) return Hit(REASON_DOMAIN, host, host)
+    // Domain extraction priority: (1) URL bar text (2) only when concrete URL bar exists.
+    // Never extract domain from arbitrary page content.
+    if (domains.isNotEmpty() && concreteUrlBar) {
+      val host = blockedHostIn(urlTexts)
+      if (host != null) return TreeScan(Hit(REASON_DOMAIN, host, host), hasConcreteUrlBar = concreteUrlBar, hasWebView = hasWebView)
     }
 
-    if (keywordPatterns.isNotEmpty() || (scanFullScreen && adultPatterns.isNotEmpty())) {
+    if (!domainOnly && (keywordPatterns.isNotEmpty() || (collectFullScreen && adultPatterns.isNotEmpty()))) {
       if (keywordPatterns.isNotEmpty()) {
         for (text in inputTexts) {
           if (matchesKeyword(text)) {
             val reason = if (matchesAdultKeyword(text)) REASON_ADULT else REASON_KEYWORD
-            return Hit(reason, "input field", text.toString())
+            return TreeScan(Hit(reason, "input field", text.toString()), hasConcreteUrlBar = concreteUrlBar, hasWebView = hasWebView)
           }
         }
       }
-      if (scanFullScreen) {
+      if (collectFullScreen) {
         for (text in fullScreenTexts) {
           if (matchesKeyword(text)) {
             val reason = if (matchesAdultKeyword(text)) REASON_ADULT else REASON_KEYWORD
-            return Hit(reason, screenDetail, BLOCKED_CONTENT_LABEL)
+            return TreeScan(Hit(reason, screenDetail, BLOCKED_CONTENT_LABEL), hasConcreteUrlBar = concreteUrlBar, hasWebView = hasWebView)
           }
         }
       }
     }
 
-    return null
+    return TreeScan(null, signalsOut ?: emptyList(), concreteUrlBar, hasWebView)
   }
 
   private fun isUrlBar(viewId: String): Boolean {
     if (viewId.isEmpty()) return false
     val lower = viewId.lowercase()
     return URL_BAR_HINTS.any { lower.contains(it) }
+  }
+
+  /**
+   * AccessibilityNodeInfo exposes no single-line flag (that is a TextView API),
+   * so approximate it: no newline and a compact height on screen.
+   */
+  private fun isSingleLineLike(node: AccessibilityNodeInfo): Boolean {
+    val text = node.text?.toString().orEmpty()
+    if (text.contains('\n')) return false
+    return try {
+      val rect = android.graphics.Rect()
+      node.getBoundsInScreen(rect)
+      val maxHeight = (96 * resources.displayMetrics.density).toInt().coerceAtLeast(96)
+      rect.height() in 1..maxHeight
+    } catch (_: Throwable) {
+      true
+    }
+  }
+
+  /** True when the text itself looks like an address (scheme, www, or dotted host). */
+  private fun looksLikeUrl(raw: CharSequence?): Boolean {
+    val text = raw?.toString()?.trim().orEmpty()
+    if (text.isEmpty() || text.any { it.isWhitespace() }) return false
+    val lower = text.lowercase(Locale.ROOT)
+    if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("www.")) return true
+    return HOST_PATTERN.containsMatchIn(lower)
   }
 
   private fun isTextField(node: AccessibilityNodeInfo): Boolean {
