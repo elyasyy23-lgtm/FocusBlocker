@@ -1,0 +1,21 @@
+name: Quality gate
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    uses: elyasyy23-lgtm/Quality-Core/.github/workflows/gitnexus-quality.yml@main
+    with:
+      node-version: '24'
+      content-retention: 'none'
+      setup-command: ''
+      test-command: 'node --test tests/*.test.mjs'
+      # playwright: false   # no test:e2e script in this repo
+      # repomix: false     # no .repomixignore in this repo
