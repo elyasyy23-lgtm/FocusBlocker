@@ -53,6 +53,16 @@ class FocusAccessibilityService : AccessibilityService() {
     private const val SCAN_INTERVAL_MS = 350L
     private const val MAX_DEPTH = 40
     private const val FULL_SCAN_MAX_DEPTH = 18
+    /**
+     * v1.4.34: candidate browsers that host a WebView read deeper than the
+     * generic unknown-browser cap. Measured on a live Google results page in an
+     * unknown browser: every blocked word/domain text sat at accessibility
+     * depth 24-29, so FULL_SCAN_MAX_DEPTH = 18 structurally could never see it
+     * (only the page title at depth 15 and "Search Results" at 18 were read).
+     * 30 covers the measured 29 with one level of margin; non-WebView candidates
+     * keep the cheap 18-cap.
+     */
+    private const val FULL_SCAN_MAX_DEPTH_WEBVIEW = 30
     private const val MAX_NODES = 600
     private const val CANDIDATE_MAX_NODES = 600
     private const val WINDOW_MAX_NODES = 150
@@ -188,7 +198,11 @@ class FocusAccessibilityService : AccessibilityService() {
       "addressbar",
       "location_bar",
       "locationbar",
-      "edit_url"
+      "edit_url",
+      // v1.4.34: unknown browsers (e.g. Web Browser Lite) show the current
+      // page in a top-bar TextView whose id is `..._title_url` — it carries a
+      // real URL when one is shown, so it must count as a URL bar.
+      "title_url"
     )
 
     private val TEXT_FIELD_CLASSES = setOf(
@@ -938,7 +952,11 @@ class FocusAccessibilityService : AccessibilityService() {
       val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = MAX_DEPTH, signalsOut = null, knownAssessment = activeAssessment)
       if (full.hit != null) { recycleExtraRoots(roots); return full.hit }
     } else if (allowFullScan || allowPartialWebViewScan) {
-      val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH, signalsOut = null, knownAssessment = activeAssessment)
+      // v1.4.34: WebView candidates scan to FULL_SCAN_MAX_DEPTH_WEBVIEW (results
+      // pages hide blocked text at depth 24-29); others keep the cheap 18-cap.
+      val fullScanDepth =
+        if (activeAssessment.hasWebView) FULL_SCAN_MAX_DEPTH_WEBVIEW else FULL_SCAN_MAX_DEPTH
+      val full = inspectTree(roots[0].first, packageName, collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = fullScanDepth, signalsOut = null, knownAssessment = activeAssessment)
       if (full.hit != null) { recycleExtraRoots(roots); return full.hit }
     } else if (activeAssessment.ambiguous) {
       // Ambiguous non-WebView: input keyword checks already done by probe; only allow domain when concrete URL bar exists.
@@ -1061,6 +1079,16 @@ class FocusAccessibilityService : AccessibilityService() {
       val host = blockedHostIn(urlTexts + fullScreenTexts.map { it.toString() })
       if (host != null) return TreeScan(Hit(REASON_DOMAIN, host, host), hasConcreteUrlBar = concreteUrlBar, hasWebView = hasWebView)
     }
+    // v1.4.34: candidate browsers (unknown WebView browsers) match blocked hosts
+    // that are VISIBLE in page text — a results row showing "pornhub.com" must
+    // kick out even though the page URL itself is the search engine. Still
+    // host-pattern only (a host that exists on screen, never arbitrary words).
+    if (domains.isNotEmpty() && collectFullScreen && assessment.isCandidate &&
+      !FULL_SCREEN_SCAN_PACKAGES.contains(packageName)
+    ) {
+      val host = blockedHostIn(fullScreenTexts.map { it.toString() })
+      if (host != null) return TreeScan(Hit(REASON_DOMAIN, host, host), hasConcreteUrlBar = concreteUrlBar, hasWebView = hasWebView)
+    }
 
     if (!domainOnly && (keywordPatterns.isNotEmpty() || (collectFullScreen && adultPatterns.isNotEmpty()))) {
       if (keywordPatterns.isNotEmpty()) {
@@ -1146,11 +1174,14 @@ class FocusAccessibilityService : AccessibilityService() {
 
   private fun blockedHostIn(values: List<String>): String? {
     for (raw in values) {
-      val match = HOST_PATTERN.find(raw) ?: continue
-      val host = FocusGuardStore.normalizeDomain(match.groupValues[1])
-      if (host.isEmpty()) continue
-      for (domain in domains) {
-        if (host == domain || host.endsWith(".$domain")) return host
+      // v1.4.34: check EVERY host in the text, not only the first — a page
+      // text node can list several hosts before the blocked one.
+      for (match in HOST_PATTERN.findAll(raw)) {
+        val host = FocusGuardStore.normalizeDomain(match.groupValues[1])
+        if (host.isEmpty()) continue
+        for (domain in domains) {
+          if (host == domain || host.endsWith(".$domain")) return host
+        }
       }
     }
     return null

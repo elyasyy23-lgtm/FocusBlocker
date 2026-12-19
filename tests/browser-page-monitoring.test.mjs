@@ -130,13 +130,23 @@ test('unknown third-party browser is assessed by signals, not package allowlist'
   assert.ok(inspectWindows.includes('inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = activeSignals)'))
   assert.ok(inspectWindows.includes('val allowFullScan = activeAssessment.isCandidate && gatedFullScan'))
   assert.ok(inspectWindows.includes('val allowPartialWebViewScan = !allowFullScan && !allowTrustedLegacyScan && gatedFullScan && activeAssessment.ambiguous && activeAssessment.hasWebView'))
-  assert.ok(inspectWindows.includes('collectFullScreen = true, maxNodes = CANDIDATE_MAX_NODES, maxDepth = FULL_SCAN_MAX_DEPTH'))
+  // v1.4.34: WebView candidates scan deeper (results pages hide blocked text
+  // at depth 24-29); non-WebView candidates keep the cheap 18-cap.
+  assert.ok(inspectWindows.includes('maxDepth = fullScanDepth'), 'candidate full scan must use the depth variable')
+  assert.ok(
+    inspectWindows.includes('if (activeAssessment.hasWebView) FULL_SCAN_MAX_DEPTH_WEBVIEW else FULL_SCAN_MAX_DEPTH'),
+    'WebView candidates must scan to FULL_SCAN_MAX_DEPTH_WEBVIEW',
+  )
+  assert.ok(source.includes('private const val FULL_SCAN_MAX_DEPTH_WEBVIEW = 30'))
   assert.ok(inspectWindows.includes('!isKnownBrowserPackage(packageName)'))
   assert.ok(source.includes('private const val MAX_WINDOWS = 3'))
   assert.ok(source.includes('private const val WINDOW_MAX_NODES = 150'))
   assert.ok(source.includes('private const val MAX_WINDOW_TOTAL_NODES = 450'))
   assert.ok(source.includes('val trustedForegroundBrowser = windowPackage?.let { FULL_SCREEN_SCAN_PACKAGES.contains(it) } == true'), 'deep full-screen scan only in trusted browser foreground')
-  assert.ok(source.includes('if (trustedForegroundBrowser && now - lastScanAt < SCAN_INTERVAL_MS)'), 'trusted foreground scan is rate-limited')
+  assert.ok(
+    source.includes('if (trustedForegroundBrowser && !windowChanged && !editEvent && now - lastScanAt < SCAN_INTERVAL_MS)'),
+    'trusted foreground scan is rate-limited',
+  )
 })
 
 test('ambiguous WebView custom browser gets partial full-screen keyword scan but no domain from body', () => {
