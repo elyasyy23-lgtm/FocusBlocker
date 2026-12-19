@@ -127,7 +127,9 @@ test('full-scan gating allows edit/window change but not blind polling', () => {
 })
 
 test('unknown third-party browser is assessed by signals, not package allowlist', () => {
-  assert.ok(inspectWindows.includes('inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = activeSignals)'))
+  // v1.4.35: the probe must reach the browser chrome (WebView depth 12-13,
+  // title_url depth 15) instead of being capped at depth 10.
+  assert.ok(inspectWindows.includes('inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = PROBE_MAX_DEPTH, signalsOut = activeSignals)'))
   assert.ok(inspectWindows.includes('val allowFullScan = activeAssessment.isCandidate && gatedFullScan'))
   assert.ok(inspectWindows.includes('val allowPartialWebViewScan = !allowFullScan && !allowTrustedLegacyScan && gatedFullScan && activeAssessment.ambiguous && activeAssessment.hasWebView'))
   // v1.4.34: WebView candidates scan deeper (results pages hide blocked text

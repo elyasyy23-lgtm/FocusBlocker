@@ -63,6 +63,16 @@ class FocusAccessibilityService : AccessibilityService() {
      * keep the cheap 18-cap.
      */
     private const val FULL_SCAN_MAX_DEPTH_WEBVIEW = 30
+    /**
+     * v1.4.35: depth the candidate probe must reach before a browser is
+     * classified. Measured on the unknown-browser page that v1.4.34 still did
+     * not block: the WebView node sits at depth 12-13 and the top-bar title
+     * (`main_title_url`) at depth 15. A probe capped at depth 10 saw none of
+     * them -> score 0 -> never even classified as a browser candidate -> the
+     * full scan never ran. 16 covers both signals with margin; maxNodes=140
+     * still bounds the walk (~60 nodes to reach depth 15 in that tree).
+     */
+    private const val PROBE_MAX_DEPTH = 16
     private const val MAX_NODES = 600
     private const val CANDIDATE_MAX_NODES = 600
     private const val WINDOW_MAX_NODES = 150
@@ -908,7 +918,7 @@ class FocusAccessibilityService : AccessibilityService() {
 
     // Pass 1: classify using active window (bounded) so we know if full scan is allowed.
     val activeSignals = ArrayList<NodeSignals>()
-    val activeProbe = inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = 10, signalsOut = activeSignals)
+    val activeProbe = inspectTree(roots[0].first, packageName, collectFullScreen = false, maxNodes = 140, maxDepth = PROBE_MAX_DEPTH, signalsOut = activeSignals)
     if (activeProbe.hit != null) {
       recycleExtraRoots(roots)
       return activeProbe.hit

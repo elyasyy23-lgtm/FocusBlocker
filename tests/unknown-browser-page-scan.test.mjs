@@ -120,3 +120,27 @@ test('input fast path stays intact (field paste must keep blocking at any depth)
   assert.ok(source.includes('val isField = isTextField(source)'))
   assert.ok(source.includes('if (isField || isTextChange)'), 'field/text-change fast path gate must remain')
 })
+
+test('fix 4 (v1.4.35): probe reaches the browser chrome before classifying', () => {
+  // Measured on the same live results page after v1.4.34 shipped:
+  //   - WebView nodes sit at accessibility depth 12-13
+  //   - the top-bar title id `main_title_url` sits at depth 15
+  //   - the back/forward/nav ids sit at depth 11
+  // A probe capped at depth 10 saw NONE of them -> score 0 -> not a candidate
+  // -> full scan never ran, so the v1.4.34 depth/domain fixes were unreachable.
+  const probeDepth = source.match(/PROBE_MAX_DEPTH\s*=\s*(\d+)/)
+  assert.ok(probeDepth, 'PROBE_MAX_DEPTH constant is missing')
+  assert.ok(Number(probeDepth[1]) >= 16, 'probe depth must reach the measured title (15) and WebView (12-13)')
+  assert.ok(
+    inspectWindows.includes('maxNodes = 140, maxDepth = PROBE_MAX_DEPTH, signalsOut = activeSignals'),
+    'active probe must use PROBE_MAX_DEPTH (not the old depth 10 cap)',
+  )
+  assert.ok(
+    !inspectWindows.includes('maxNodes = 140, maxDepth = 10, signalsOut = activeSignals'),
+    'active probe must not be capped at depth 10',
+  )
+  // Classification stays on the probe signals: url hint/top-wide (+3), WebView (+2), affordance (+1).
+  assert.ok(source.includes('if (hasUrlHint || hasTopWide) score += 3'))
+  assert.ok(source.includes('if (hasWebView) score += 2'))
+  assert.ok(source.includes('val isCandidate = score >= 3'))
+})
