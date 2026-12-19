@@ -12,6 +12,8 @@ a full Settings screen, and an English/Persian interface:
    service reads the URL from the address-bar node. If the page host matches the blocked-domain
    list (including subdomains), it presses Back immediately; if the site is still on screen, it
    keeps backing out and finally goes Home.
+   For unknown/third-party WebView browsers (v1.4.35) the visible page text is also scanned
+   for blocked words and blocked hosts shown on the page, and the browser is closed on a hit.
 3. **Device admin (anti-uninstall)** — while the app is an active device administrator, Android
    refuses to uninstall it. The same admin also exposes a "panic lock" that locks the screen
    immediately (`<force-lock />` policy).

@@ -1,4 +1,19 @@
-# Tavakkol Stage 1 APK status
+# Tavakkol APK status
+
+## Stage 1 CLOSED — v1.4.35 published (2026-12-19)
+
+- Source commit: `a4e83cdf0fe6f376a8d3f1e4b6f6d73808ba21d2` (`main`, artifact CI run `50520962618`,
+  tag CI run `50525264278`). Tag: `v1.4.35`.
+- Released APK: `Tavakkol-release.apk` — 37,111,385 bytes, SHA-256
+  `411b73f4c91c4bc0fe68fea4beb04bdd512a73007717f8099bab8e05f68c4680`.
+- Identity: package `com.focusblocker.app`, versionName `1.4.35`, versionCode `43`.
+- Release: https://github.com/elyasyy23-lgtm/FocusBlocker/releases/tag/v1.4.35
+- Stage 1 gate: PASSED — owner installed the v1.4.35 test APK on the device and confirmed the
+  unknown-browser results-page guard works; Stage 2 (tag, release, hub) executed after confirmation.
+
+---
+
+# Historical: Tavakkol Stage 1 APK status (v1.4.26, kept as-is)
 
 - Guard commit: `e46b360` on `main` (pushed, CI green run `46053850808`).
 - Staged APK: `/storage/emulated/0/Download/Tavakkol-release.apk`

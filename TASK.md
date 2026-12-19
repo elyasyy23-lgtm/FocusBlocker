@@ -1,5 +1,36 @@
 # TASK — Tavakkol v1.4.23 (adult domains + Blocked Websites parser)
 
+## LATEST — v1.4.35 PUBLISHED (2026-12-19) — supersedes the historical v1.4.23 section below
+
+- **Stage 1 CLOSED** (owner confirmed on device, Redmi Note 11S / Android 13): the unknown-browser
+  page guard now kicks out on a Google results page that shows blocked words/domains
+  (`secure.explorer.web.browser`), verified over ADB + owner manual test.
+- **Source commit:** `a4e83cdf0fe6f376a8d3f1e4b6f6d73808ba21d2` on `main` (artifact CI run
+  `50520962618`). **Tag:** annotated `v1.4.35` → same commit (tag CI run `50525264278`).
+- **Verified APK:** `Tavakkol-release.apk`, **37,111,385 bytes**, SHA-256
+  `411b73f4c91c4bc0fe68fea4beb04bdd512a73007717f8099bab8e05f68c4680` — identical to CI artifact
+  `Tavakkol-release-apk` of run `50520962618` (19,046,190 bytes zip, digest
+  `sha256:cea996d909e5e7a19659c2703dd5061f50929acdac44e06f638d4ac62e6caa7b`).
+- **Release:** `v1.4.35` (non-prerelease) with asset `Tavakkol-release.apk` (the exact verified
+  APK above) — https://github.com/elyasyy23-lgtm/FocusBlocker/releases/tag/v1.4.35
+- **Central hub updated** (same 4 files as the v1.4.28 publish): `tavakkol.html`, root
+  `version.json`, `FocusBlocker/version.json`, `Tavakkol-release.apk` in
+  `elyasyy23-lgtm/elyasyy-apps` — version 1.4.35, size 37,111,385 bytes, SHA-256 above.
+- **What changed since v1.4.28** (v1.4.30 → v1.4.35):
+  - v1.4.30–v1.4.32: document-wide browser guard — address/search field checks across browsers,
+    editEvent-only full-scan gate, WebView/ambiguous candidate page scan, trusted browser
+    full-screen scan restored, window-content-change scan.
+  - v1.4.34: candidate WebView scan depth `FULL_SCAN_MAX_DEPTH_WEBVIEW = 30` (measured blocked
+    text sat at depth 24–29), `title_url` added to `URL_BAR_HINTS`, blocked-host match on
+    visible page text for candidate browsers, `blockedHostIn` scans all hosts per text.
+  - v1.4.35: `PROBE_MAX_DEPTH = 16` for the active probe (WebView at depth 12–13, `title_url`
+    at depth 15 were invisible to the old depth-10 probe → browser scored 0 → full scan never
+    ran).
+- **Tests at v1.4.35:** `node --test tests/` → 25/25 pass
+  (`tests/unknown-browser-page-scan.test.mjs` holds the v1.4.34/v1.4.35 regressions).
+- **Version identity:** 1.4.35 / versionCode 43.
+
+
 CURRENT RELEASE TARGET = **v1.4.23** (versionCode 33). The owner approved the final WIP
 build/publication on 2026-11-21 and asked for exact git commit/push/tag commands.
 v1.4.21 SHIPPED (commit 6ff7549, tag v1.4.21). (The v1.4.0 goal below is the historical first
